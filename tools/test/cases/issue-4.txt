@@ -21,3 +21,10 @@
 0.3 0 0 0 0 EXPECT:cell:Seyda_Neen,_Census
 0.3 0 0 0 0 EXPECT:refcombat:chargen%captain:eq:0
 0.3 0 0 0 0 SHOT
+15 0 0 0
+0.3 0 0 0 0 EXPECT:refcombat:chargen%class:eq:0
+0.3 0 0 0 0 EXPECT:refcombat:chargen%door%guard:eq:0
+0.3 0 0 0 0 EXPECT:refcombat:chargen%captain:eq:0
+0.3 0 0 0 0 EXPECT:bounty:eq:0
+0.3 0 0 0 0 EXPECT:health:gt:0
+0.3 0 0 0 0 SHOT
