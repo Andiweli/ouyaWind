@@ -418,7 +418,7 @@ def static_match(info, actor, dial_type):
         dynamic.append(["F", dnam.lower(), "3", max(pc_rank, 0)])
     elif pc_rank != -1:
         dynamic.append(["G", "", "3", pc_rank])
-    for kind, func, op, name, val in info_conditions(info):
+    for kind, func, op, name, val in info.conds:
         if kind in "789A":
             nl = name.lower()
             v = {"7": actor["id"].lower() != nl, "8": actor["faction"].lower() != nl,
@@ -450,9 +450,57 @@ def speaker_filters(info):
 VOICE_TOPICS = ("hello", "idle", "attack", "hit", "flee", "thief", "intruder")
 
 
+class KeptRecord:
+    """A record whose fields are read once, however often they are asked for."""
+    __slots__ = ("subs", "raw", "strings", "conds")
+
+    def __init__(self, rec):
+        self.subs, self.raw, self.strings, self.conds = rec.subs, {}, {}, None
+        for tag, d in rec.subs:
+            self.raw.setdefault(tag, d)
+
+    def get(self, tag):
+        return self.raw.get(tag)
+
+    def zstr(self, tag):
+        if tag not in self.strings:
+            d = self.raw.get(tag)
+            self.strings[tag] = None if d is None else text(d)
+        return self.strings[tag]
+
+
+class Speakers:
+    """The actors a line can belong to by its id, race, class and faction alone (static_match asks the rest, and these
+    again): each of 27,000 lines held against each of 3,300 people took a minute and a half."""
+
+    def __init__(self, actors):
+        self.by_id, self.people = {}, []
+        self.by = {"RNAM": {}, "CNAM": {}, "FNAM": {}}
+        for ai, a in enumerate(actors):
+            self.by_id.setdefault(a["id"].lower(), []).append(ai)
+            if a.get("creature"):
+                continue                # creatures say only what names them (Vivec, Yagrum Bagarn, Creeper)
+            self.people.append(ai)
+            for tag, v in (("RNAM", a["race"]), ("CNAM", a["class"]), ("FNAM", a["faction"])):
+                self.by[tag].setdefault(v.lower(), []).append(ai)
+
+    def of(self, info):
+        onam = info.zstr("ONAM")
+        if onam:
+            return self.by_id.get(onam.lower(), [])
+        least = self.people
+        for tag, groups in self.by.items():
+            v = info.zstr(tag)
+            if v:
+                group = groups.get("" if tag == "FNAM" and v.upper() == "FFFF" else v.lower(), [])
+                least = group if len(group) < len(least) else least
+        return least
+
+
 def build_dialogue(db, actors, locals_by_actor, globals_, errors):
     """Topics, greetings and voice lines any of the level's actors can say."""
     topics = []
+    speakers = Speakers(actors)
     for dial in db["dialogue"]:
         dtype = dial["type"]
         if dtype not in (0, 1, 2, 3):
@@ -460,12 +508,11 @@ def build_dialogue(db, actors, locals_by_actor, globals_, errors):
         if dtype == 1 and dial["name"].lower() not in VOICE_TOPICS:
             continue           # (Alarm has one line; unused)
         infos = []
-        for info in dial["infos"]:
+        for info in map(KeptRecord, dial["infos"]):
+            info.conds = info_conditions(info)
             who, dynamic = [], None
-            for ai, actor in enumerate(actors):
-                if actor.get("creature") and (info.zstr("ONAM") or "").lower() != actor["id"].lower():
-                    continue            # creatures say only what names them (Vivec, Yagrum Bagarn, Creeper)
-                d = static_match(info, actor, dtype)
+            for ai in speakers.of(info):
+                d = static_match(info, actors[ai], dtype)
                 if d is not None:
                     who.append(ai)
                     dynamic = d

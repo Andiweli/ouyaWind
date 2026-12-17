@@ -214,6 +214,17 @@ class NpcBuilder:
                         self.part_items[slot] = rec
         return parts
 
+    def skeleton_path(self, npc):
+        """The skeleton its race and sex use, or None (no such race)."""
+        race = self.races.get((npc.zstr("RNAM") or "").lower())
+        if race is None:
+            return None
+        female = struct.unpack("<I", npc.get("FLAG"))[0] & 1
+        beast = struct.unpack_from("<i", race.get("RADT"), 136)[0] & 2
+        return "meshes\\base_animkna.nif" if beast else (
+            "meshes\\base_anim_female.nif" if female and self.arch.exists("meshes\\base_anim_female.nif")
+            else "meshes\\base_anim.nif")
+
     def build(self, npc, ref):
         """(world-space shapes at the idle pose, {"skeleton": path, "place": 4x4}) for an NPC reference.
         Shapes keep their raw data (see meshes.extract_shapes) plus "bone"/"mirror" for rigid parts."""
@@ -224,10 +235,7 @@ class NpcBuilder:
         radt = race.get("RADT")
         height = struct.unpack_from("<f", radt, 120 + 4 * female)[0]
         weight = struct.unpack_from("<f", radt, 128 + 4 * female)[0]
-        beast = struct.unpack_from("<i", radt, 136)[0] & 2
-        skel_path = "meshes\\base_animkna.nif" if beast else (
-            "meshes\\base_anim_female.nif" if female and self.arch.exists("meshes\\base_anim_female.nif")
-            else "meshes\\base_anim.nif")
+        skel_path = self.skeleton_path(npc)
         bones = self.skeleton(skel_path)
 
         shapes, seen = [], set()

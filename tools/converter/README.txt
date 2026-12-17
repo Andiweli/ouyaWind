@@ -18,8 +18,11 @@ the one this is tested with. Others, such as GOG's, should work too.
      Steam     Steam/steamapps/common/Morrowind
      GOG       GOG Games/Morrowind
      Mac       in CrossOver, Whisky or Wine, on the bottle's drive C. Or copy the whole folder over from a PC.
-   Choose where to save, then press Convert. With both add-ons it takes from 15 minutes to an hour or so, by how fast the
-   computer is. Your Morrowind folder is only read.
+   Choose where to save, then press Convert. With both add-ons it takes about 5 minutes on a fast computer, up to half an
+   hour or so on an older one: it says how long is left. Your Morrowind folder is only read.
+
+   More processor cores make it faster, and each needs about 2 GB of free memory. It starts with as many as there is
+   memory for; change it with - and +, also while it works. Closing your browser makes room for more.
 
 3. Copy the "vitawind" folder it makes to ux0:data on the Vita, so that there is a ux0:data/vitawind/data/game.json.
    Then copy Morrowind's "Data Files" folder to ux0:data/vitawind, so that there is a

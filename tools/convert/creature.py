@@ -175,10 +175,15 @@ class CreatureBuilder:
         self.arch, self.npcs = arch, npcs          # NpcBuilder: shared NIF cache
         self.db = db                               # for the weapon a creature fights with
 
+    @staticmethod
+    def skeleton_path(rec):
+        """A creature's skeleton is its own model's."""
+        model = rec.zstr("MODL")
+        return "meshes\\" + model.lower() if model else None
+
     def build(self, rec, ref):
         """(world-space shapes at the idle pose, {"skeleton": path, "place": 4x4}) like NpcBuilder.build."""
-        model = rec.zstr("MODL")
-        path = "meshes\\" + model.lower() if model else None
+        path = self.skeleton_path(rec)
         nif = self.npcs.nif(path) if path else None
         if nif is None:
             return [], None

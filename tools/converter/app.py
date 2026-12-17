@@ -8,7 +8,9 @@ The launchers (Windows.bat, Mac.command, Linux.sh) bring a Python and the packag
     python tools/converter/app.py --morrowind <folder> --to <folder>             # no window: converts and ends
 """
 import argparse
+import math
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -19,6 +21,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONVERT = ROOT / "tools" / "convert"
+sys.path.insert(0, str(CONVERT))
+import crew                             # how many processes convert cells (tools/convert/crew.py)
+
 MADE = "vitawind"                       # the folder made, as it goes on the card: ux0:data/vitawind
 NEED_GB = 4                             # free space: 1.2 GB kept, as much again while it works
 
@@ -119,17 +124,91 @@ def addons(folder):
 
 # ---- converting
 
-# What the converter says as it goes -> what is shown, and how far that is (a share of the whole, from a run of the whole game)
-STAGES = [("cells on", "Building the world", 0.03), ("movies:", "Converting the movies", 0.80), ("  art:", "Saving the pictures", 0.84),
-          ("zlib:", "Packing", 0.90), ("refnums.bin:", "Finishing", 0.97), ("converted.txt:", "Done", 1.0)]
+# What the converter says as a step begins, what is shown for it, and the seconds it took in a run of the whole game on the
+# Mac it was timed on; the world, before them, got WORLD_RATE of its work done a second there with each process
+WORLD_RATE = 0.00149
+STEPS = [("  placed 0/", "Putting the world together", 15), ("placeable at", "Reading the characters", 5),
+         ("skeletons:", "Reading the conversations", 8), ("  travel:", "Preparing the effects", 17),
+         ("particle pieces", "Drawing the map", 16), ("  movie 1/", "Converting the movies", 45),
+         ("  movies:", "Saving the pictures", 1), ("  packed 0/", "Packing", 31), ("zlib:", "Finishing", 6)]
+
+
+class Estimate:
+    """How far a conversion is and how long is left, from what it says and when. Nothing here knows the edition of the game
+    or the computer: the world's share done and the time it took give this computer's speed, with as many processes as work
+    on it at the moment; the steps after it are taken to be as much slower than on the Mac they were timed on as the world
+    was, until they show otherwise."""
+
+    def __init__(self, now):
+        self.began = self.last = self.step_at = now
+        self.text, self.world, self.jobs = "Reading Morrowind", 0.0, 1
+        self.recent = []                        # (when, share of the world, processes x seconds so far)
+        self.worked = 0.0                       # processes x seconds
+        self.slow = 1.0                         # this computer's time for what took the Mac 1
+        self.step, self.part, self.took = -1, 0.0, []    # the step it is at, how far into it, (here, on the Mac) of those done
+        self.end, self.asked, self.shown = None, now, 0.0
+
+    def line(self, line, now):
+        m = re.match(r"\s+(\d+)/(\d+) cells, ([\d.]+)% of the work, [\d.]+s, (\d+) proc", line)
+        if m:
+            self.worked += (now - self.last) * self.jobs
+            self.last, self.world, self.jobs = now, float(m[3]) / 100, int(m[4])
+            self.text = f"Building the world: {int(m[1]):,} of {int(m[2]):,} places"
+            self.recent.append((now, self.world, self.worked))
+            while len(self.recent) > 2 and now - self.recent[1][0] > 60:
+                self.recent.pop(0)
+            if self.world > 0.02:
+                self.slow = WORLD_RATE / (self.world / max(1.0, self.worked))
+        elif line.startswith("cells on") and " in " not in line:
+            self.last, self.text = now, "Building the world"
+            self.jobs = int(re.search(r"\d+", line)[0])
+            self.recent = []                    # (from the first places on: the processes take a while to start)
+        elif m := re.match(r"  (?:placed|packed) (\d+)/(\d+)|  movie .* (\d+)% done", line):
+            self.part = int(m[3]) / 100 if m[3] else int(m[1]) / max(1, int(m[2]))
+        for k in range(self.step + 1, len(STEPS)):
+            if line.lstrip().startswith(STEPS[k][0].lstrip()):
+                if self.step >= 0:
+                    self.took.append((now - self.step_at, sum(s[2] for s in STEPS[self.step:k])))
+                self.step, self.step_at, self.text = k, now, STEPS[k][1]
+                if not line.startswith("  placed"):
+                    self.part = 0.0
+
+    def left(self, now):
+        here, mac = (sum(t[k] for t in self.took) for k in (0, 1))
+        slow = here / mac if mac >= 15 else self.slow
+        if self.step < 0:
+            (_, w0, j0), (_, w1, j1) = (self.recent[0], self.recent[-1]) if self.recent else ((0, 0, 0), (0, 0, 0))
+            if w1 - w0 < 0.03 or j1 <= j0:
+                return None
+            return (1 - self.world) / ((w1 - w0) / (j1 - j0) * self.jobs) + sum(s[2] for s in STEPS) * slow
+        gone, whole = now - self.step_at, STEPS[self.step][2] * slow
+        rest = gone * (1 - self.part) / self.part if self.part > 0.1 else max(whole - gone, 0.1 * whole)
+        return rest + sum(s[2] for s in STEPS[self.step + 1:]) * slow
+
+    def says(self, now):
+        """(what it does, share of the whole, what is left in words or "")"""
+        left = self.left(now)
+        if left is not None:
+            # (eased over some seconds: one slow place isn't ten minutes more)
+            ease = 1 - math.exp((self.asked - now) / (12 if self.step < 0 else 4))
+            self.end = now + left if self.end is None else self.end + ease * (now + left - self.end)
+        self.asked = now
+        if self.end is None:
+            self.shown = max(self.shown, min(0.03, (now - self.began) / 3000))
+            return self.text, self.shown, ""
+        left = max(3.0, self.end - now)
+        self.shown = max(self.shown, min(0.995, (now - self.began) / (now - self.began + left)))
+        return self.text, self.shown, "less than a minute left" if left < 55 else f"about {int(left / 60 + 0.75)} min left"
 
 
 class Conversion:
-    """level.py beside this program, read as it goes. step(text, share) is called from a thread of its own."""
+    """level.py beside this program, read as it goes. It runs in a thread of its own: how (an Estimate) says how far it is."""
 
     def __init__(self, game, to, names, area=None, jobs=0):
         self.game, self.out, self.names, self.area, self.jobs = Path(game), Path(to) / MADE / "data", names, area, jobs
         self.log = Path(to) / MADE / "converter-log.txt"
+        self.wanted = Path(to) / MADE / "converter-cores.txt"      # (crew.jobs_wanted reads it as it goes)
+        self.how = Estimate(time.time())
         self.proc, self.stopped, self.error = None, False, ""
 
     def command(self):
@@ -138,33 +217,38 @@ class Conversion:
         args += ["--" + n.lower() for n in self.names]
         return args + (["--jobs", str(self.jobs)] if self.jobs else [])
 
-    def run(self, step):
+    def use(self, jobs):
+        """That many processes from now on."""
+        self.jobs = jobs
+        try:
+            self.wanted.write_text(str(jobs))
+        except OSError:
+            pass
+
+    def run(self, step=lambda how: None):
         self.out.mkdir(parents=True, exist_ok=True)
+        self.jobs = self.jobs or crew.default_jobs()
+        self.use(self.jobs)
         env = dict(os.environ, VITAWIND_MORROWIND_DIR=str(self.game), VITAWIND_OUT=str(self.out), PYTHONIOENCODING="utf-8",
                    PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
-                   PYTHONHASHSEED="0")         # (the same files each time, in the same order)
+                   PYTHONHASHSEED="0",          # (the same files each time, in the same order)
+                   VITAWIND_JOBS_FILE=str(self.wanted))
         for k in ("VITAWIND_PLUGINS", "VITAWIND_OVERLAY_DIRS", "VITAWIND_TRIBUNAL", "VITAWIND_BLOODMOON"):
             env.pop(k, None)
         flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
-        what, share, last = "Reading Morrowind", 0.01, []
-        step(what, share)
+        last = []
+        self.how = Estimate(time.time())
         with open(self.log, "w", encoding="utf-8") as log:
             self.proc = subprocess.Popen(self.command(), cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          text=True, encoding="utf-8", errors="replace", **flags)
             for line in self.proc.stdout:
-                log.write(line)
+                log.write(f"{time.time() - self.how.began:7.1f} {line}")
                 log.flush()
                 last = (last + [line.rstrip()])[-12:]
-                for start, says, at in STAGES:
-                    if line.startswith(start) or line.startswith("  " + start):
-                        what, share = says, max(share, at)
-                m = re.match(r"\s+(\d+)/(\d+) cells", line)
-                if m:
-                    share = max(share, 0.03 + 0.72 * int(m[1]) / int(m[2]))
-                    step(f"{what}: {int(m[1]):,} of {int(m[2]):,} places", share)
-                else:
-                    step(what, share)
+                self.how.line(line, time.time())
+                step(self.how)
             code = self.proc.wait()
+        self.wanted.unlink(missing_ok=True)
         if self.stopped:
             self.error = "Stopped. Convert again to go on from there."
         elif code or not (self.out / "converted.txt").is_file():
@@ -174,7 +258,13 @@ class Conversion:
             # (what it keeps so that a second run is quick: as big as the rest, and nobody's to copy)
             for name in ("cell_cache", "map_base"):
                 shutil.rmtree(self.out.parent / name, ignore_errors=True)
-            self.log.unlink(missing_ok=True)
+            # (of all it said, what each step took stays: how good the time it showed was on this computer)
+            how, now = self.how, time.time()
+            steps = [(STEPS[k][1], a, b) for k, (a, b) in enumerate(how.took)] + [(STEPS[how.step][1], now - how.step_at, STEPS[how.step][2])]
+            self.log.write_text(
+                f"Converted in {took(now - how.began)}.\n{platform.platform()}, {crew.most_jobs()} cores, {self.jobs} used at the end, "
+                f"{crew.free_mb() or 0} MB of memory free now\n\nThe world: {how.worked:.0f} s x processes (this computer / the "
+                f"Mac: {how.slow:.2f})\n" + "".join(f"{name}: {a:.0f} s ({b} s on the Mac)\n" for name, a, b in steps), encoding="utf-8")
         return not self.error
 
     def stop(self):
@@ -272,14 +362,53 @@ def window(tk, filedialog, ttk):
     find.grid(row=5, column=1, padx=(10, 0), pady=(4, 18), sticky="nwe")
     widgets += [find, *field(6, "2. Where to save", f"A new folder named {MADE} is made in here. That is the one to copy to your Vita.",
                              to, "Where to make the folder to copy")]
+    # How many cores, and whether there is memory for that many: it can be changed while it converts
+    label(f"3. Processor cores to use (1 to {crew.most_jobs()} on this computer)", 14, GOLD).grid(row=9, column=0, columnspan=2, sticky="w", pady=(16, 0))
+    cores = tk.Frame(app, bg=NIGHT)
+    cores.grid(row=10, column=0, columnspan=2, sticky="w", pady=(6, 0))
+    fewer, more = ttk.Button(cores, text="\u2212", width=2), ttk.Button(cores, text="+", width=2)
+    number = tk.Label(cores, text="", bg=NIGHT, fg=BONE, font=("", 16, "bold"), width=3)
+    room = tk.Label(cores, text="", bg=NIGHT, fg=ASH, font=("", 11), justify="left", anchor="w")
+    for k, x in enumerate((fewer, number, more, room)):
+        x.grid(row=0, column=k, padx=(0, 14 if x is more else 4))
     state = label("", 12)
-    state.grid(row=9, column=0, columnspan=2, sticky="w", pady=(16, 4))
+    state.grid(row=11, column=0, columnspan=2, sticky="w", pady=(16, 4))
     bar = ttk.Progressbar(app, style="Gold.Horizontal.TProgressbar", maximum=1.0, length=640)
-    bar.grid(row=10, column=0, columnspan=2, sticky="we")
+    bar.grid(row=12, column=0, columnspan=2, sticky="we")
     go = ttk.Button(app, text="Convert", style="Go.TButton")
-    go.grid(row=11, column=0, columnspan=2, pady=(18, 0))
+    go.grid(row=13, column=0, columnspan=2, pady=(18, 0))
     app.columnconfigure(0, weight=1, minsize=610)
-    now = {"job": None, "says": ("", 0.0), "began": 0.0, "done": None}
+    now = {"job": None, "began": 0.0, "done": None, "cores": crew.default_jobs()}
+
+    def change(by=0):
+        now["cores"] = n = min(crew.most_jobs(), max(1, now["cores"] + by))
+        number.config(text=str(n))
+        job = now["job"]
+        world = not job or job.how.step < 0             # (the steps after the world use one)
+        if job and by and world:
+            job.use(n)
+        fewer.config(state="normal" if n > 1 and world else "disabled")
+        more.config(state="normal" if n < crew.most_jobs() and world else "disabled")
+        free = crew.free_mb()
+        if not world:
+            room.config(text="The rest is done by one.", fg=ASH)
+        elif free is None:
+            room.config(text="More is faster. Each needs about 2 GB of memory.", fg=ASH)
+        elif job:
+            # (what is free is what those at work have left)
+            room.config(text=f"{free / 1000:.1f} GB of memory free." + (" That may be too many." if free < 1500 else " You can change it now."),
+                        fg=GOLD if free < 1500 else ASH)
+        else:
+            fit = crew.jobs_with_room(free)
+            room.config(text=f"More is faster. Each needs about 2 GB of memory: {free / 1000:.0f} GB is free, enough for {fit}.",
+                        fg=GOLD if n > fit else ASH)
+
+    def watch():
+        change()
+        app.after(4000, watch)
+    fewer.config(command=lambda: change(-1))
+    more.config(command=lambda: change(1))
+    watch()
 
     def look(*_):
         f = morrowind(game.get()) if game.get() else None
@@ -308,10 +437,9 @@ def window(tk, filedialog, ttk):
         job = now["job"]
         if not job:
             return
-        says, share = now["says"]
-        bar["value"] = share
         gone = time.time() - now["began"]
-        state.config(text=f"{says}...   {took(gone)}", fg=BONE)
+        says, bar["value"], left = job.how.says(time.time())
+        state.config(text=f"{says}...\n{took(gone)} so far" + (f", {left}" if left else ""), fg=BONE)
         if now["done"] is None:
             app.after(200, tick)
             return
@@ -333,14 +461,14 @@ def window(tk, filedialog, ttk):
             state.config(text=why, fg=GOLD)
             return
         f = morrowind(game.get())
-        job = now["job"] = Conversion(f, Path(to.get()).expanduser(), addons(f))
-        now.update(began=time.time(), done=None, says=("Starting", 0.0))
+        job = now["job"] = Conversion(f, Path(to.get()).expanduser(), addons(f), jobs=now["cores"])
+        now.update(began=time.time(), done=None)
         busy(True)
 
         def work():
             ok = False
             try:
-                ok = job.run(lambda says, share: now.update(says=(says, share)))
+                ok = job.run()
             except Exception as e:
                 job.error = f"{type(e).__name__}: {e}"
             now["done"] = ok
@@ -383,11 +511,11 @@ def terminal(a):
     print(f"Morrowind: {game}" + (f", with {' and '.join(names)}" if names else ""))
     job, began, shown = Conversion(game, to, names, a.towns, a.jobs), time.time(), [None]
 
-    def step(says, share):
-        line = f"{int(share * 100):3d}%  {says}"
-        if line != shown[0]:
-            shown[0] = line
-            print(line, flush=True)
+    def step(how):
+        says, share, left = how.says(time.time())
+        if int(share * 100) != shown[0]:
+            shown[0] = int(share * 100)
+            print(f"{shown[0]:3d}%  {says}" + (f", {left}" if left else ""), flush=True)
     try:
         ok = job.run(step)
     except KeyboardInterrupt:
@@ -403,7 +531,7 @@ def main():
     ap.add_argument("--morrowind", help="the Morrowind folder: the one with Data Files in it")
     ap.add_argument("--to", help="where the vitawind folder is made")
     ap.add_argument("--towns", help="only the land round these towns (Balmora,Seyda Neen): a quick try")
-    ap.add_argument("--jobs", type=int, default=0)
+    ap.add_argument("--jobs", type=int, default=0, help="processor cores to use (each needs about 2 GB of memory)")
     ap.add_argument("--no-window", action="store_true")
     a = ap.parse_args()
     if not (a.no_window or a.morrowind or a.to):

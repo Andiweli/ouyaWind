@@ -92,7 +92,7 @@ environment) set to your Morrowind folder:
 
 ```sh
 python tools/vita/convert.py                                   # Seyda Neen, Balmora and the land between
-python tools/vita/convert.py --world --tribunal --bloodmoon    # the whole game: about 14 minutes on a recent Mac
+python tools/vita/convert.py --world --tribunal --bloodmoon    # the whole game: about 5 minutes on a recent Mac
 python tools/converter/pack.py                                 # the download for players: build/release
 ```
 

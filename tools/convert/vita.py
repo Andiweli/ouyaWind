@@ -173,9 +173,10 @@ def movies(data_files, out_dir):
     out = Path(out_dir) / "movies"
     out.mkdir(parents=True, exist_ok=True)
     done = 0
-    for src in sorted(video.iterdir()):
-        if src.suffix.lower() != ".bik":
-            continue
+    films = [src for src in sorted(video.iterdir()) if src.suffix.lower() == ".bik"]
+    sizes = [src.stat().st_size for src in films]
+    for k, src in enumerate(films):
+        print(f"  movie {k + 1}/{len(films)}, {100 * sum(sizes[:k]) / sum(sizes):.0f}% done", flush=True)
         dst = out / (re.sub(r"[^a-z0-9_]", "_", src.stem.lower()) + ".mp4")
         if not dst.exists():
             tmp = dst.with_suffix(".part")

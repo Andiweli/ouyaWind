@@ -942,6 +942,17 @@ class Converter:
             self.skeletons.append(skeleton_export(self.npcs.nif(path)))
         return self.skel_index[path]
 
+    def number_skeletons(self):
+        """Every skeleton of the records a number, in an order that is always the same, kept where the cell processes
+        (level.py) find it: one a process numbered by itself means another skeleton to the others."""
+        for key in sorted(self.db["objects"]):
+            rec = self.db["objects"][key]
+            path = self.npcs.skeleton_path(rec) if rec.tag == "NPC_" else \
+                self.creatures.skeleton_path(rec) if rec.tag == "CREA" else None
+            if path and self.npcs.nif(path) is not None:
+                self.skeleton(path)
+        self.save_cache()
+
     def save_cache(self):
         """After the last cell: the skeleton order the cached .act files rely on."""
         paths = sorted(self.skel_index, key=self.skel_index.get)

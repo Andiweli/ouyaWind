@@ -37,6 +37,7 @@ import dspadpcm
 from actors import write_skeletons
 from animlayers import npc_skeletons
 from convert_cell import EXTERIOR_SUN_DIR, Converter
+from crew import default_jobs, share_out
 from distant import build_distant
 from creature import resolve_leveled
 from firstperson import FirstPerson
@@ -463,65 +464,10 @@ def door_dest(db, cell_xy, door_id, into_cell):
 # ---- Cells on several processes (--jobs): each converts its share into the cell cache (out/cell_cache), then the
 # main pass below runs as it always has and finds them there (a cache hit replays a cell's textures and skeletons in
 # the main pass's order). A cell that needed a skeleton the registry (cell_cache/.../skeletons.json) didn't know
-# has that worker's own numbering in its .act file: its cache entry is dropped and the main pass converts it again.
+# has that worker's own numbering in its .act file: its cache entry is dropped and the main pass converts it again. The
+# whole game's are numbered before the workers start (Converter.number_skeletons): met first by the workers, they had more
+# than half of a first conversion's cells done twice, the second time one by one.
 _W = {}
-
-
-def _free_mb():
-    """Free physical memory in MB (Windows, macOS and Linux; None elsewhere)."""
-    if sys.platform == "darwin":
-        try:
-            import subprocess
-            said = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
-            page = int(re.search(r"page size of (\d+)", said)[1])
-            # (what it calls inactive, speculative and purgeable is given up as soon as something asks)
-            pages = sum(int(re.search(rf"Pages {k}:\s+(\d+)", said)[1]) for k in ("free", "inactive", "speculative", "purgeable"))
-            return pages * page // (1024 * 1024)
-        except Exception:
-            return None
-    if os.name != "nt":
-        try:
-            for line in Path("/proc/meminfo").read_text().splitlines():
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) // 1024
-        except Exception:
-            pass
-        return None
-    try:
-        import ctypes
-
-        class MemStatus(ctypes.Structure):
-            _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
-                        ("avail", ctypes.c_ulonglong), ("tpage", ctypes.c_ulonglong), ("apage", ctypes.c_ulonglong),
-                        ("tvirt", ctypes.c_ulonglong), ("avirt", ctypes.c_ulonglong), ("aext", ctypes.c_ulonglong)]
-        m = MemStatus()
-        m.len = ctypes.sizeof(MemStatus)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
-        return m.avail // (1024 * 1024)
-    except Exception:
-        return None
-
-
-# A worker's caches (parsed models, actor libraries, the textures asked for) only grow: one measured 0.75 GB after
-# loading and 1.5 GB after 120 cells, 1.9 GB after 350. So each worker is replaced after WORKER_CHUNKS chunks of
-# cells (the new one loads the ESM again, a few seconds), and the workers are counted at WORKER_MB each, with the
-# main process's share and some room for the rest of the PC kept free. Counted at 1.5 GB with no end to the growth,
-# a PC with many threads ran out of memory (issue 145).
-WORKER_CHUNKS = 50
-WORKER_MB = 2000
-KEEP_FREE_MB = 4000
-
-
-def default_jobs():
-    """As many workers as the threads allow (two left over), and the free memory: WORKER_MB each."""
-    env = os.environ.get("VITAWIND_CONVERT_JOBS")
-    if env:
-        return max(1, int(env))
-    n = max(1, (os.cpu_count() or 2) - 2)
-    free = _free_mb()
-    if free is not None:
-        n = min(n, max(1, (free - KEEP_FREE_MB) // WORKER_MB))
-    return n
 
 
 def _worker_init(max_tex, bounds, walk, weather_name):
@@ -562,17 +508,22 @@ def _worker_cell(item):
     return True
 
 
-def parallel_cells(items, jobs, max_tex, bounds, walk, weather_name):
-    import multiprocessing
+def parallel_cells(db, items, jobs, max_tex, bounds, walk, weather_name):
     t = time.time()
     print(f"cells on {jobs} processes: {len(items)} (the cache takes them; the main pass follows)", flush=True)
-    ok = 0
-    with multiprocessing.Pool(jobs, initializer=_worker_init, initargs=(max_tex, bounds, walk, weather_name),
-                              maxtasksperchild=WORKER_CHUNKS) as pool:
-        for k, r in enumerate(pool.imap_unordered(_worker_cell, items, chunksize=2)):
-            ok += bool(r)
-            if (k + 1) % 200 == 0:
-                print(f"  {k + 1}/{len(items)} cells, {time.time() - t:.0f}s", flush=True)
+    # (what a cell takes goes by the objects in it, and something for being a cell: within 3% of a whole game's run. The
+    # converter's window tells from it how long is left)
+    sizes = []
+    for item in items:
+        rec = db["CELL"].get(item[1] if item[0] == "i" else (item[1], item[2]))
+        sizes.append(60 + (sum(tag == "FRMR" for tag, _ in rec.subs) if rec is not None else 0))
+    said = [0]
+
+    def step(done, share, now):
+        if done - said[0] >= 10 or done == len(items):
+            said[0] = done
+            print(f"  {done}/{len(items)} cells, {share * 100:.2f}% of the work, {time.time() - t:.1f}s, {now} processes", flush=True)
+    ok = share_out(items, sizes, jobs, _worker_init, (max_tex, bounds, walk, weather_name), _worker_cell, step)
     print(f"cells on {jobs} processes: {ok}/{len(items)} in {time.time() - t:.0f}s "
           f"({len(items) - ok} left to the main pass)", flush=True)
 
@@ -661,16 +612,24 @@ def main():
         print(f"shared models in {len(heavy)} exterior cells (3 x 3 spots over {SHARE_WINDOW_VERTICES} placed vertices)",
               flush=True)
     jobs = args.jobs or default_jobs()
-    if jobs > 1:
+    if args.world:
+        conv.number_skeletons()
+    if jobs > 1 or os.environ.get("VITAWIND_JOBS_FILE"):
         items = [("i", n) for n in interiors if n not in (START_CELL, OFFICE_CELL)]
         items += [("e", gx, gy, x0 <= gx <= x1 and y0 <= gy <= y1, exterior_name(db, (gx, gy)), exterior_file((gx, gy)),
                    (gx, gy) in heavy)
                   for gy in range(y0 - 1, y1 + 2) for gx in range(x0 - 1, x1 + 2) if (gx, gy) != start_xy]
-        parallel_cells(items, jobs, args.max_tex, (x0, y0, x1, y1), walk, args.weather)
+        parallel_cells(db, items, jobs, args.max_tex, (x0, y0, x1, y1), walk, args.weather)
     cells = []
     print(f"converting {len(interiors)} interiors + {(x1 - x0 + 3) * (y1 - y0 + 3)} exterior cells", flush=True)
     failed = []                            # cells that didn't convert: left out, reported at the end
+    count = len(interiors) + (x1 - x0 + 3) * (y1 - y0 + 3)
+
+    def told():
+        if len(cells) % 250 == 0:
+            print(f"  placed {len(cells)}/{count}", flush=True)
     for name in interiors:
+        told()
         cspawn = None
         if name == START_CELL:
             cspawn = (START_SPAWN[0], math.radians(START_SPAWN[1]))
@@ -692,6 +651,7 @@ def main():
         for gx in range(x0 - 1, x1 + 2):
             walkable = x0 <= gx <= x1 and y0 <= gy <= y1
             name = exterior_name(db, (gx, gy))
+            told()
             try:
                 c = conv.exterior_cell(gx, gy, terrain, walk, weather(ini, args.weather), walkable, name,
                                        exterior_file((gx, gy)), spawn if (gx, gy) == start_xy else None,
@@ -1168,8 +1128,12 @@ def main():
     print("  game data sections (KB): " + ", ".join(f"{n} {k}" for k, n in [(k, n) for n, k in sizes][:6]))
     packed = [OUT / "game.json", *split, *(p for p in (OUT / "cells").glob("*") if p.is_file()), *(OUT / "cells" / "actors").rglob("*.aml"), *(OUT / "fp").glob("*")]
     before = sum(p.stat().st_size for p in packed)
-    for p in packed:
-        compress_file(p)
+    # (zlib lets go of Python's lock: threads share it out)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
+        for k, _ in enumerate(pool.map(compress_file, packed)):
+            if k % 500 == 0:
+                print(f"  packed {k}/{len(packed)}", flush=True)
     after = sum(p.stat().st_size for p in packed)
     print(f"zlib: cells + fp + game.json {before // 1024} KB -> {after // 1024} KB")
     size = lambda p: sum(x.stat().st_size for x in p.rglob("*") if x.is_file()) // 1024 if p.exists() else 0
