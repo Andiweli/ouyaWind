@@ -32,9 +32,10 @@ import envfile  # noqa: F401  (loads .env)
 from mwfiles import OVERLAYS, content_key
 from texpad import CREATURE_CAP, PAD_VERSION, actor_texture_islands, creature_textures, pad_islands
 import texencode
+import vita
 
-# Converted data goes here (MW3DS_OUT overrides it, e.g. out/world for a whole-island trial run)
-OUT = Path(os.environ.get("MW3DS_OUT") or Path(__file__).resolve().parents[2] / "out" / "data")
+# Converted data goes here (VITAWIND_OUT overrides it, e.g. out/world for a whole-island trial run)
+OUT = Path(os.environ.get("VITAWIND_OUT") or Path(__file__).resolve().parents[2] / "out" / "data")
 # (one per converted data folder: out/data and out/world share the first, as they always have; another folder, say the
 # Old 3DS build's smaller textures, keeps its own so the two don't re-encode each other's)
 CACHE = Path(__file__).resolve().parents[2] / "out" / ("texture_cache.json" if OUT.name in ("data", "world")
@@ -57,7 +58,9 @@ def is_sheet(path):
 
 
 def tex3ds_path():
-    for cand in (os.environ.get("TEX3DS"), os.path.join(os.environ.get("MW3DS_MSYS2_DIR", ""), "opt", "devkitpro", "tools", "bin", "tex3ds.exe"),
+    if vita.VITA:
+        return None                    # (the Vita's pictures are DDS: vita.py writes them, no tex3ds)
+    for cand in (os.environ.get("TEX3DS"), os.path.join(os.environ.get("VITAWIND_MSYS2_DIR", ""), "opt", "devkitpro", "tools", "bin", "tex3ds.exe"),
                  "/opt/devkitpro/tools/bin/tex3ds", shutil.which("tex3ds")):
         if cand and Path(cand).exists():
             return cand
@@ -92,10 +95,20 @@ def migrate_flat(old_dir, new_dir, pattern):
         pass
 
 
-def texture_out_name(path):
+def name_3ds(path):
+    """The 3DS's name for a picture: its encoded .t3x in tex/ (and the name a converter-made picture keeps on the Vita)."""
     stem = path[len("textures\\"):] if path.startswith("textures\\") else path
     stem = re.sub(r"\.[^.]+$", "", stem)
     return re.sub(r"[^a-z0-9_]", "_", stem.lower()) + ".t3x"
+
+
+def texture_out_name(path):
+    """The name a cell, an actor or a particle gives its picture: on the 3DS its .t3x; on the Vita, Morrowind's own
+    picture by its Data Files path (vita.key), and a picture the converter makes (generated\\...) by its 3DS name, which
+    the engine finds in files/vitawind/tex."""
+    if vita.VITA and not path.lower().startswith("generated\\"):
+        return vita.key(path)
+    return name_3ds(path)
 
 
 def world_per_repeat(pos, uv, tris):
@@ -151,7 +164,7 @@ class TextureSet:
     def request_whitened(self, path, texels, alpha, amount):
         """A whiter copy of the picture (whiten_image), its own output name ('<name>_w'): a spell visual's thin strip
         whose white core is lost on the 3DS's small screen (firstperson.VFX_BOLD)."""
-        name = texture_out_name(path)[:-4] + "_w.t3x"
+        name = name_3ds(path)[:-4] + "_w.t3x"
         r = self.whitened.setdefault(name, {"src": path, "px": 0.0, "alpha": False, "amount": amount})
         r["px"] = max(r["px"], texels)
         r["alpha"] = r["alpha"] or bool(alpha)
@@ -164,6 +177,8 @@ class TextureSet:
         return max(MIN_SIZE, min(cap or self.max_size, pow2_ceil(texels)))
 
     def encode(self):
+        if vita.VITA:
+            return self.encode_vita()
         cache = json.loads(CACHE.read_text()) if CACHE.exists() and not self.force else {}
         tex3ds = None
         migrate_flat(OUT / "textures", OUT / "tex", "*.t3x")
@@ -272,8 +287,90 @@ class TextureSet:
         return stats
 
 
+    def encode_vita(self):
+        """The Vita's pictures (vita.py): Morrowind's own are read on the console from Data Files, so only what it
+        lacks is written to <data>/files: a mod's texture, one Morrowind ships without mip levels (with them added),
+        and the pictures the converter makes (whitened, generated; particles' sheets come through encode_one)."""
+        stats = {"count": 0, "encoded": 0, "bytes": 0, "full_bytes": 0, "failed": [], "broken": [], "sizes": {}}
+        wanted = set()
+        mods = [Path(d).resolve() for d in OVERLAYS]
+        items = sorted(self.req.items())
+        print(f"textures: {len(items)} used; Morrowind's own are read on the Vita, only mods' and ones without mip "
+              f"levels are written", flush=True)
+
+        def put(k, data):
+            path = vita.files_dir(OUT) / k
+            wanted.add(k)
+            if path.exists() and path.stat().st_size == len(data) and path.read_bytes() == data:
+                return
+            vita.write(OUT, k, data)
+            stats["encoded"] += 1
+
+        for path, r in items:
+            if name_3ds(path) in self.generated or path.lower().startswith("generated\\"):
+                continue                       # (made by the converter: written below)
+            k = vita.key(path)
+            try:
+                data = self.arch.read(path)
+            except Exception as e:           # missing or unreadable: the cell draws it untextured
+                stats["failed"].append(f"{path}: {e}")
+                continue
+            loose = self.arch.loose_path(path)
+            from_mod = loose is not None and any(Path(loose).resolve().is_relative_to(d) for d in mods)
+            try:
+                mipped = vita.with_mips(data)
+            except Exception as e:
+                stats["failed"].append(f"{path} (its mip levels): {e}")
+                mipped = None
+            if mipped is not None or from_mod:
+                try:
+                    put(k, mipped or data)
+                except OSError as e:
+                    stats["broken"].append(f"{path}: {e}")
+                    continue
+            stats["count"] += 1
+            stats["bytes"] += len(mipped or data)
+            stats["full_bytes"] += len(mipped or data)
+            stats["sizes"][k] = len(mipped or data)
+        for name, r in sorted(self.whitened.items()):
+            try:
+                img = Image.open(io.BytesIO(self.arch.read(r["src"])))
+                img.load()
+                data = vita.dds_bytes(whiten_image(img.convert("RGBA"), r["amount"]))
+                put(vita.made_key("tex/" + name), data)
+            except Exception as e:
+                stats["failed"].append(f"{r['src']} (whitened): {e}")
+                continue
+            stats["count"] += 1
+            stats["bytes"] += len(data)
+            stats["sizes"][name] = len(data)
+        for name, img in sorted(self.generated.items()):
+            data = vita.dds_bytes(img)
+            put(vita.made_key("tex/" + name), data)
+            stats["count"] += 1
+            stats["bytes"] += len(data)
+            stats["sizes"][name] = len(data)
+        wanted |= {vita.made_key("tex/" + name) for name in self.made}
+        # (what an earlier run wrote that nothing uses now; the pictures encode_image writes are its callers')
+        root = vita.files_dir(OUT)
+        if root.exists():
+            for sub in ("vitawind/tex", "textures"):
+                for p in (root / sub).rglob("*") if (root / sub).exists() else []:
+                    if p.is_file() and vita.key(p.relative_to(root)) not in wanted:
+                        p.unlink()
+        return stats
+
+
 def encode_image(img, out, fmt="etc1"):
     """Encodes a PIL image (power-of-two sides) as-is, without mipmaps (map pictures)."""
+    if vita.VITA:
+        # (a DDS in files/: DXT1 for the map's and the water's pictures, exact 32-bit for the UI's sheets and font; a
+        # side that isn't a power of two stays exact too, at its own size, which the UI's coordinates count in)
+        w, h = img.size
+        pot = not (w & (w - 1)) and not (h & (h - 1))
+        vita.write(OUT, vita.made_key(Path(out).relative_to(OUT)),
+                   vita.dds_bytes(img, mips=False, compress=pot and fmt in ("etc1", "rgb565")))
+        return
     with tempfile.TemporaryDirectory() as tmp:
         png = Path(tmp) / "in.png"
         img.save(png)
@@ -298,6 +395,14 @@ def encode_one(tex3ds, img, out, limit, want_alpha, sheet=False, mips=True, padd
     """A sheet (is_sheet) is capped on its short side, the long side up to MAX_SIDE: taken on the long side, an Old
     3DS's 128 left each of the eight pictures of a 256 x 2048 sheet 16 texels across. mips: smaller copies wanted
     (texencode.wants_mips); a texture under texencode.MIN_MIP_SIDE on a side gets none all the same."""
+    if vita.VITA:
+        # (the Vita's copy: full size, as DDS in files/, with its mip levels; no screen-size cap)
+        img = img.convert("RGBA")
+        data = vita.dds_bytes(img, mips=mips)
+        vita.write(OUT, vita.made_key(Path(out).relative_to(OUT)), data)
+        size = list(vita.pot_size(*img.size))
+        alpha = vita.has_alpha(img)
+        return {"size": size, "source_pot": size, "alpha": alpha, "mips": bool(mips), "clear_kept": alpha}
     w, h = img.size
     pot = lambda v: 1 << max(3, round(math.log2(max(v, 1))))
     sw, sh = pot(w), pot(h)

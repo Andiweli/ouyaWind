@@ -6,9 +6,12 @@
 // What it covers: .t3x textures (none / LZ10 / LZ11 / Huffman / RLE, the PICA's tiled formats and ETC1 / ETC1A4),
 // render targets (the two screens, the local map texture), mwrender/renderingmanager.cpp's vertex shader (shaders/cell.v.pica) in C++,
 // clipping, the texture combiners mwrender/renderingmanager.cpp sets, alpha test, depth test, blending, culling, scissor, and
-// citro2d's rectangles, triangles and images, mipmaps with MW3DS_NATIVE_MIPS=1 (a level for each triangle: see mipLevel). Not covered: the system font (glyphs are
+// citro2d's rectangles, triangles and images, mipmaps with VITAWIND_NATIVE_MIPS=1 (a level for each triangle: see mipLevel). Not covered: the system font (glyphs are
 // grey blocks; the game draws its own Morrowind font once the theme is loaded), stereo (left eye only).
-#include <3ds.h>
+#include "platform/combinershader.hpp"
+#include <cstddef>
+#include "platform/display.hpp"
+#include "platform/gpumem.hpp"
 #include <citro3d.h>
 #include <citro2d.h>
 #include <algorithm>
@@ -21,6 +24,8 @@
 #include <vector>
 
 #include "components/debug/debuglog.hpp"
+#include "components/resource/image.hpp"
+#include "components/vfs/manager.hpp"
 #include "mwrender/renderingmanager.hpp"
 #include "mwrender/screenshotmanager.hpp"
 
@@ -43,6 +48,7 @@ static int drawMode()
 static bool drawOn() { return drawMode() != 0; }
 static bool s_drawThisFrame = false;
 static std::vector<std::string> s_pendingShots;
+static bool s_canvasLaid = false;       // the world is under the Vita's canvas this frame
 // The HUD on the bottom screen is drawn one frame in three (engine.cpp), whole on a frame saved here
 // (screenshotSavesFrame): a shot whose frame skipped it waits for the next frame that draws it (at most two), or its
 // bottom half is the cleared target, black
@@ -338,9 +344,9 @@ static V4 sample(C3D_Tex* t, float u, float v, float lod = 0.0f)
 // texture's bias (C3D_TexSetLodBias)
 static float mipLevel(const C3D_Tex* t, float texelArea, float screenArea)
 {
-	// (only with MW3DS_NATIVE_MIPS=1: the rule is a guess at the console's, not yet matched to its shots; without it the
+	// (only with VITAWIND_NATIVE_MIPS=1: the rule is a guess at the console's, not yet matched to its shots; without it the
 	// full picture, as the shots the tests judge were taken with)
-	static const bool off = !getenv("MW3DS_NATIVE_MIPS") || strcmp(getenv("MW3DS_NATIVE_MIPS"), "1") != 0;
+	static const bool off = !getenv("VITAWIND_NATIVE_MIPS") || strcmp(getenv("VITAWIND_NATIVE_MIPS"), "1") != 0;
 	if (off || !t || t->maxLevel == 0 || screenArea <= 0.0f || texelArea <= 0.0f)
 		return 0.0f;
 	int b = t->lodBias & 0x1FFF;
@@ -540,6 +546,33 @@ Tex3DS_Texture Tex3DS_TextureImportStdio(FILE* f, C3D_Tex* tex, void*, bool)
 	return importT3x(buf.data(), buf.size(), tex);
 }
 
+// A Data Files picture (the Vita's data): decoded whole, as the console's GPU reads it from its blocks
+bool C3D_TexFromPicture(C3D_Tex* tex, const char* key)
+{
+	*tex = C3D_Tex();
+	if (!drawOn())
+	{
+		tex->width = tex->height = 8;       // every texture "loads", nothing is read
+		return Vfs::exists(key);
+	}
+	std::vector<u8> file;
+	Image img;
+	if (!Vfs::read(key, file) || !imageDecode(file.data(), file.size(), key, img) || !imageToRgba(img))
+		return false;
+	OutsideHeap outside;
+	auto* t = new TexImage();
+	t->w = img.width;
+	t->h = img.height;
+	t->px.resize((size_t)img.width * img.height);
+	memcpy(t->px.data(), img.data.data(), t->px.size() * 4);
+	t->valid = true;
+	tex->width = (u16)img.width;
+	tex->height = (u16)img.height;
+	tex->filter = GPU_LINEAR;
+	tex->native = t;
+	return true;
+}
+
 void Tex3DS_TextureFree(Tex3DS_Texture t)
 {
 	if (t && t != (Tex3DS_Texture)1)
@@ -555,8 +588,8 @@ bool C3D_TexInit(C3D_Tex* t, u16 w, u16 h, int fmt)
 	t->maxLevel = 0;
 	t->wrapS = t->wrapT = GPU_CLAMP_TO_EDGE;
 	t->filter = GPU_NEAREST;
-	// (a texture is linear memory on the console: none made when there isn't room, as a test squeezes it with MEMHOLD)
-	if (t->size > linearSpaceFree())
+	// (a texture is GPU memory on the console: none made when there isn't room, as a test squeezes it with MEMHOLD)
+	if (t->size > gpuMemAvail())
 	{
 		t->data = nullptr;
 		return false;
@@ -597,7 +630,7 @@ static bool s_alphaTestOn = false;
 static int s_alphaFunc = GPU_ALWAYS, s_alphaRef = 0;
 static int s_blend[4] = { GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA };
 static bool s_scissorOn = false;
-static u32 s_scissor[4];
+static int s_clip[4];
 static C3D_Tex* s_units[3];
 static C3D_TexEnv s_env[6];
 static float s_unif[96][4];
@@ -666,10 +699,13 @@ void nativeVideoClose()
 	nativeAudioClose();
 }
 
+// (the right eye drawn this frame: stereo 3D on, as a test's SLIDER3D asks; its shot is saved as well)
+static bool s_rightDrawn = false;
 bool C3D_FrameBegin(u8)
 {
+	s_rightDrawn = false;
 	s_drawThisFrame = !s_pendingShots.empty();      // a shot carried over from the last frame
-	s_bottomDrawn = false;
+	s_bottomDrawn = s_canvasLaid = false;
 	s_videoThis = false;
 	if (videoOn())
 	{
@@ -701,7 +737,12 @@ void C3D_FrameEnd(u8)
 	s_pendingTexShots.clear();
 	s_drawThisFrame = false;
 }
-void C3D_FrameDrawOn(C3D_RenderTarget* t) { s_target = t; }
+void C3D_FrameDrawOn(C3D_RenderTarget* t)
+{
+	s_target = t;
+	if (t && t->side == GFX_RIGHT)
+		s_rightDrawn = true;
+}
 
 C3D_RenderTarget* C3D_RenderTargetCreate(int width, int height, int colorFmt, int)
 {
@@ -771,6 +812,18 @@ void C2D_SceneBegin(C3D_RenderTarget* t)
 	s_target = t;
 	if (t->screen == GFX_BOTTOM)
 		s_bottomDrawn = true;
+	// The Vita's canvas lies over the world: the frame's world, drawn at 400 x 240, enlarged under it
+	if (kOneScreen && t == C2D_Canvas())
+		s_bottomDrawn = true;
+	if (kOneScreen && t == C2D_Canvas() && drawFrame() && !s_canvasLaid)
+	{
+		s_canvasLaid = true;
+		for (auto* w : s_targets)
+			if (w->screen == GFX_TOP && w->side == GFX_LEFT)
+				for (int y = 0; y < t->h; y++)
+					for (int x = 0; x < t->w; x++)
+						t->color[y * t->w + x] = w->color[(y * w->h / t->h) * w->w + x * w->w / t->w];
+	}
 }
 void C2D_Prepare() {}
 void C2D_ViewReset() { s_view2d[0] = s_view2d[1] = 0.0f; }
@@ -792,13 +845,16 @@ void C3D_AlphaBlend(int, int, int srcClr, int dstClr, int srcAlpha, int dstAlpha
 	s_blend[2] = srcAlpha;
 	s_blend[3] = dstAlpha;
 }
-void C3D_SetScissor(int mode, u32 left, u32 top, u32 right, u32 bottom)
+void C2D_Clip(float x, float y, float w, float h)
 {
-	s_scissorOn = mode == GPU_SCISSOR_NORMAL;
-	s_scissor[0] = left;
-	s_scissor[1] = top;
-	s_scissor[2] = right;
-	s_scissor[3] = bottom;
+	s_scissorOn = true;
+	s_clip[0] = (int)x, s_clip[1] = (int)y, s_clip[2] = (int)(x + w), s_clip[3] = (int)(y + h);
+}
+void C2D_ClipOff() { s_scissorOn = false; }
+C3D_RenderTarget* C2D_Canvas()
+{
+	static C3D_RenderTarget* canvas = newTarget(960, 544);
+	return canvas;
 }
 void C3D_TexBind(int unit, C3D_Tex* t)
 {
@@ -987,12 +1043,10 @@ static void scissorRect(const C3D_RenderTarget* t, int& x0, int& y0, int& x1, in
 	y1 = t->h;
 	if (!s_scissorOn)
 		return;
-	// The game passes the framebuffer's sideways coordinates: left / right run along the 240 rows from the
-	// bottom, top / bottom along the width from the right
-	x0 = std::max(x0, t->w - (int)s_scissor[3]);
-	x1 = std::min(x1, t->w - (int)s_scissor[1]);
-	y0 = std::max(y0, 240 - (int)s_scissor[2]);
-	y1 = std::min(y1, 240 - (int)s_scissor[0]);
+	x0 = std::max(x0, s_clip[0]);
+	x1 = std::min(x1, s_clip[2]);
+	y0 = std::max(y0, s_clip[1]);
+	y1 = std::min(y1, s_clip[3]);
 }
 
 template <class Frag>
@@ -1285,9 +1339,39 @@ float C3D_GetDrawingTime()
 	return g_testGpuModel ? gpuModelMs(g_lastDraws, g_lastTris) : 0.0f;
 }
 
+int systemFontWidth(int) { return 13; }
+
+// VITAWIND_SHADERS=<folder>: every pixel shader the Vita would want for what is drawn, as Cg files there (each once;
+// tools/vita/shaders.py compares them with those the package carries)
+static void noteShader()
+{
+	static const char* dir = getenv("VITAWIND_SHADERS");
+	if (!dir)
+		return;
+	static C3D_TexEnv last[6];
+	static int lastState = -1;
+	const int state = (s_alphaTestOn ? 1 : 0) | (s_units[1] && s_units[1]->alphaIsU ? 2 : 0);
+	bool same = state == lastState;
+	for (int i = 0; i < 6 && same; i++)
+		same = memcmp(&last[i], &s_env[i], offsetof(C3D_TexEnv, color)) == 0;
+	if (same)
+		return;
+	memcpy(last, s_env, sizeof(last));
+	lastState = state;
+	Combiner::CombinerUse use;
+	const std::string source = Combiner::combinerSource(s_env, state & 1, state & 2, use);
+	const std::string path = std::string(dir) + "/" + Combiner::combinerName(source) + ".cg";
+	if (FILE* f = fopen(path.c_str(), "wx"))
+	{
+		fwrite(source.data(), 1, source.size(), f);
+		fclose(f);
+	}
+}
+
 void C3D_DrawElements(int, int count, int type, const void* indices)
 {
 	unifStagedTake();
+	noteShader();
 	C3D_RenderTarget* t = s_target;
 	if (!drawFrame() || !t || !s_buf.data || count < 3)
 		return;
@@ -1646,6 +1730,28 @@ bool screenshotSaveTexture(C3D_Tex* tex, const char* path)
 
 static bool writeShot(const char* path)
 {
+	// (one screen: the canvas as it is, 960 x 544)
+	if (kOneScreen)
+	{
+		const C3D_RenderTarget* t = C2D_Canvas();
+		const int row = t->w * 3;
+		std::vector<u8> img(54 + row * t->h, 0);
+		auto put = [&](int at, u32 v) { for (int i = 0; i < 4; i++) img[at + i] = (v >> (i * 8)) & 255; };
+		img[0] = 'B', img[1] = 'M', img[26] = 1, img[28] = 24;
+		put(2, img.size()), put(10, 54), put(14, 40), put(18, t->w), put(22, t->h), put(34, row * t->h);
+		for (int y = 0; y < t->h; y++)
+			for (int x = 0; x < t->w; x++)
+			{
+				const u32 c = t->color[y * t->w + x];
+				u8* p = &img[54 + (t->h - 1 - y) * row + x * 3];
+				p[0] = (c >> 16) & 255, p[1] = (c >> 8) & 255, p[2] = c & 255;
+			}
+		FILE* f = fopen(path, "wb");
+		const bool ok = f && fwrite(img.data(), img.size(), 1, f) == 1;
+		if (f)
+			fclose(f);
+		return ok;
+	}
 	const C3D_RenderTarget* top;
 	std::vector<u8> img = buildImage(top);
 	const int kW = 400, kH = 480;
@@ -1679,7 +1785,7 @@ static bool writeShot(const char* path)
 	if (f)
 		fclose(f);
 	// In 3D the right eye as well, <name>_r.bmp, as the device's mwrender/screenshotmanager.cpp
-	if (ok && gfxIs3D())
+	if (ok && s_rightDrawn)
 	{
 		const C3D_RenderTarget* right;
 		std::vector<u8> r = buildImage(right, GFX_RIGHT);

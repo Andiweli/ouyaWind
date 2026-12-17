@@ -1,6 +1,6 @@
 #include "platform/cellarena.hpp"
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <cstdlib>
 #include <cstring>
 
@@ -92,7 +92,7 @@ void* Arena::alloc(size_t bytes)
 	if (!base_)
 		return nullptr;
 	size_t need = blockSize(bytes);
-	LightLock_Lock(&lock_);
+	sysLock(&lock_);
 	// the smallest block that fits among the first few of its size class, else the first of a bigger class
 	Block* best = nullptr;
 	for (int bin = binOf(need); bin < kBins && !best; bin++)
@@ -117,7 +117,7 @@ void* Arena::alloc(size_t bytes)
 		used_ += size;
 		p = (char*)best + kHead;
 	}
-	LightLock_Unlock(&lock_);
+	sysUnlock(&lock_);
 	return p;
 }
 
@@ -127,7 +127,7 @@ bool Arena::release(void* p)
 	if (!base_ || c < base_ || c >= base_ + size_)
 		return false;
 	Block* b = (Block*)(c - kHead);
-	LightLock_Lock(&lock_);
+	sysLock(&lock_);
 	size_t size = sizeOf(b);
 	used_ -= size;
 	Block* n = after(b);
@@ -144,7 +144,7 @@ bool Arena::release(void* p)
 		b = before;
 	}
 	insertFree(b, size);
-	LightLock_Unlock(&lock_);
+	sysUnlock(&lock_);
 	return true;
 }
 
@@ -166,9 +166,9 @@ bool Arena::fits(size_t bytes)
 {
 	if (!base_)
 		return false;
-	LightLock_Lock(&lock_);
+	sysLock(&lock_);
 	bool fit = largestLocked() >= bytes;
-	LightLock_Unlock(&lock_);
+	sysUnlock(&lock_);
 	return fit;
 }
 
@@ -176,9 +176,9 @@ size_t Arena::largest()
 {
 	if (!base_)
 		return 0;
-	LightLock_Lock(&lock_);
+	sysLock(&lock_);
 	size_t n = largestLocked();
-	LightLock_Unlock(&lock_);
+	sysUnlock(&lock_);
 	return n;
 }
 
@@ -188,14 +188,14 @@ Arena g_cellArena, g_scriptArena;
 // read it without the lock: they only look for their own)
 namespace
 {
-struct ScopeSlot { Thread thread; int depth, off; };
+struct ScopeSlot { uintptr_t thread; int depth, off; };
 ScopeSlot s_slots[4];
 volatile int s_open = 0;
-LightLock s_slotLock = 1;
+SysLock s_slotLock = {};
 
 ScopeSlot* ownSlot()
 {
-	Thread me = threadGetCurrent();
+	uintptr_t me = sysThreadSelf();
 	for (ScopeSlot& s : s_slots)
 		if (s.depth > 0 && s.thread == me)
 			return &s;
@@ -210,17 +210,17 @@ CellScope::CellScope()
 		s->depth++;
 		return;
 	}
-	LightLock_Lock(&s_slotLock);
+	sysLock(&s_slotLock);
 	for (ScopeSlot& s : s_slots)
 		if (s.depth == 0)
 		{
-			s.thread = threadGetCurrent();
+			s.thread = sysThreadSelf();
 			s.off = 0;
 			s.depth = 1;
 			s_open++;
 			break;
 		}
-	LightLock_Unlock(&s_slotLock);
+	sysUnlock(&s_slotLock);
 }
 
 CellScope::~CellScope()
@@ -228,9 +228,9 @@ CellScope::~CellScope()
 	ScopeSlot* s = ownSlot();
 	if (!s || --s->depth > 0)
 		return;
-	LightLock_Lock(&s_slotLock);
+	sysLock(&s_slotLock);
 	s_open--;
-	LightLock_Unlock(&s_slotLock);
+	sysUnlock(&s_slotLock);
 }
 
 CellScopeOff::CellScopeOff()

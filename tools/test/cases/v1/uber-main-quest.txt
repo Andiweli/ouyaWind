@@ -3018,32 +3018,32 @@
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
 0.3 0 0 0 0 USE:p_restore_magicka_e
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
 0.1 0 0 0 0 EXPECT:dead:bolvyn_venim
 0.1 0 0 0 0 EXPECT:journal:B5_VenimHort:ge:50

@@ -1,14 +1,14 @@
 #include "mwworld/worldimp.hpp"
+#include "platform/gpumem.hpp"
 #include "mwrender/objectpaging.hpp"
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
-extern "C" u32 __ctru_heap_size;
 #include <malloc.h>
 #include "components/debug/debuglog.hpp"
 #include "mwworld/worldhelpers.hpp"
@@ -82,17 +82,27 @@ int World::spawnActor(const std::string& id, const float pos[3], float yaw, int 
 	return slot;
 }
 
+bool ownLibrary(const World& w, int ri, std::string& lib, int& skeleton)
+{
+	const Ref& r = w.refs[ri];
+	auto sp = w.game.spawns.find(r.idLower);
+	const bool spawns = sp != w.game.spawns.end();
+	const ActorDef* def = r.actor >= 0 ? &w.game.actors[r.actor] : nullptr;
+	// (a look for the player's level, ActorDef::looks: the library the converter dressed for it)
+	const ActorLook* look = def ? def->look(r.look) : nullptr;
+	lib = look ? look->lib.str() : spawns ? sp->second.lib : def ? def->lib.str() : "";
+	skeleton = spawns ? sp->second.skeleton : def ? def->skel : -1;
+	return !lib.empty() && skeleton >= 0;
+}
+
 void World::attachSpawned(int ri, const u8* tint)
 {
 	Ref& r = refs[ri];
 	LoadedCell* l = r.cell >= 0 ? cells[placeOf(ri)].live : nullptr;
 	auto sp = game.spawns.find(r.idLower);
-	const ActorDef* def = r.actor >= 0 ? &game.actors[r.actor] : nullptr;
-	// (a look for the player's level, ActorDef::looks: the library the converter dressed for it)
-	const ActorLook* look = def ? def->look(r.look) : nullptr;
-	std::string lib = look ? look->lib.str() : sp != game.spawns.end() ? sp->second.lib : def ? def->lib.str() : "";
-	int skel = sp != game.spawns.end() ? sp->second.skeleton : def ? def->skel : -1;
-	if (!l || lib.empty() || skel < 0)
+	std::string lib;
+	int skel;
+	if (!l || !ownLibrary(*this, ri, lib, skel))
 		return;
 	// Drawn once: one drawn in this cell already keeps that drawing. A cell loading reads back the cells of those
 	// moved into it (readMovedIn), whose changes draw them as they are put back (applyCellState), and then draws all
@@ -121,7 +131,22 @@ void World::attachSpawned(int ri, const u8* tint)
 	float c = cosf(r.rot[2]) * across, s = sinf(r.rot[2]) * across;
 	float place[12] = { c, s, 0.0f, r.pos[0], -s, c, 0.0f, r.pos[1], 0.0f, 0.0f, up, r.pos[2] };
 	// (lit by the cell's light as a placement there is: the library's even light stood out dark; or as given)
-	r.anim = actorsAddFromLibrary(l->actors, l->cell, textures, dataDir, lib, ri, skel, place, tint ? tint : l->actors.cellLight);
+	// (read already as its cell streamed in, or now)
+	r.anim = -1;
+	for (size_t k = 0; k < l->ready.size() && r.anim < 0; k++)
+	{
+		const LoadedCell::ReadyActor& got = l->ready[k];
+		if (got.ref != ri || got.lib != lib || got.skeleton != skel)
+			continue;
+		skeletonEnsure(skel);
+		Actor& a = l->actors.actors[got.actor];
+		a.ref = ri;
+		memcpy(a.place, place, sizeof(a.place));
+		r.anim = got.actor;
+		l->ready.erase(l->ready.begin() + k);
+	}
+	if (r.anim < 0)
+		r.anim = actorsAddFromLibrary(l->actors, l->cell, textures, dataDir, lib, ri, skel, place, tint ? tint : l->actors.cellLight);
 	CellActor ca = {};
 	strncpy(ca.id, r.id.c_str(), sizeof(ca.id) - 1);
 	strncpy(ca.name, game.actors[r.actor].name.c_str(), sizeof(ca.name) - 1);
@@ -595,11 +620,11 @@ static std::string s_keptDir;
 void World::keepGame()
 {
 	delete s_keptGame;
-	// what this session made (potions, enchantments, spells: "mw3ds_..." ids) goes; a save brings its own
+	// what this session made (potions, enchantments, spells: "vwind_..." ids) goes; a save brings its own
 	for (auto it = game.objects.begin(); it != game.objects.end();)
-		it = it->first.compare(0, 6, "mw3ds_") == 0 ? game.objects.erase(it) : std::next(it);
+		it = it->first.compare(0, 6, "vwind_") == 0 ? game.objects.erase(it) : std::next(it);
 	for (auto it = game.spells.begin(); it != game.spells.end();)
-		it = it->first.compare(0, 6, "mw3ds_") == 0 ? game.spells.erase(it) : std::next(it);
+		it = it->first.compare(0, 6, "vwind_") == 0 ? game.spells.erase(it) : std::next(it);
 	s_keptGame = new GameData(std::move(game));
 	g_gameGeneration++;
 	s_keptDir = dataDir ? dataDir : "";
@@ -607,7 +632,7 @@ void World::keepGame()
 
 bool World::load(const char* dir, const std::string& startCell)
 {
-	u64 loadStart = osGetTime();
+	u64 loadStart = sysTimeMs();
 	dataDir = dir;
 	char path[256];
 	snprintf(path, sizeof(path), "%s/game.json", dir);
@@ -657,7 +682,7 @@ bool World::load(const char* dir, const std::string& startCell)
 	// it so too): the day count from the first day, not one short
 	globals.emplace("dayspassed", 1.0f);
 	recomputeStats();
-	logf("world: %d cells, game data in %llu ms", (int)cells.size(), osGetTime() - loadStart);
+	logf("world: %d cells, game data in %llu ms", (int)cells.size(), sysTimeMs() - loadStart);
 	int start = startCell.empty() ? -1 : cellIndex(startCell);
 	if (!startCell.empty() && start < 0)
 		logf("world: start cell %s is not in the level", startCell.c_str());
@@ -782,7 +807,7 @@ void hideRanges(World& w, Ref& ref)
 		ref.savedIndices.insert(ref.savedIndices.end(), idx, idx + r.count);
 		for (u32 i = 0; i < r.count; i++)
 			idx[i] = idx[0];
-		GSPGPU_FlushDataCache(idx, r.count * 2);
+		gpuMemFlush(idx, r.count * 2);
 	}
 	if (ref.ranges.empty())
 		ref.savedIndices.push_back(0);   // marker: hidden
@@ -834,7 +859,7 @@ void showRanges(World& w, Ref& ref)
 			continue;
 		u16* idx = b.indices + r.first;
 		memcpy(idx, &ref.savedIndices[pos], r.count * 2);
-		GSPGPU_FlushDataCache(idx, r.count * 2);
+		gpuMemFlush(idx, r.count * 2);
 		pos += r.count;
 	}
 	ref.savedIndices.clear();
@@ -1005,7 +1030,8 @@ void World::update(float dt)
 	updateWeather(dt);
 	// Pose only actors near enough to be drawn (the towns have many more than the office)
 	// and pose the far ones less often (their re-skinning is rarer too, mwrender/renderingmanager.cpp)
-	float reach = here().fogEnd > 0.0f && !(here().flags & CELL_INTERIOR) ? fminf(here().fogEnd * drawScale, kActorViewDistance) + 200.0f : 4200.0f;
+	float reach = here().fogEnd > 0.0f && !(here().flags & CELL_INTERIOR) ? fminf(here().fogEnd * drawScale,
+		g_profile.actorViewLimit > 0.0f ? g_profile.actorViewLimit : kActorViewDistance) + 200.0f : 4200.0f;
 	// (no farther than the console draws them: an Old 3DS posed people to 6200 and drew them to 4000)
 	if (g_profile.actorViewLimit > 0.0f)
 		reach = fminf(reach, g_profile.actorViewLimit + 200.0f);

@@ -36,7 +36,7 @@
 # a ring of constant Fortify Health 300, worn from Yagrum's last talk on: he restores Wraithguard only for a player of
 # 200 health or more, and its first wearing takes 200-225 off the player's base Health for good (ouch_wraithguard's ModHealth)
 0.3 0 0 0 0 ADDEFFECT:80:300:300:0:0
-0.3 0 0 0 0 MAKEITEM:common_ring_01:mw3ds_test_lifering:constant
+0.3 0 0 0 0 MAKEITEM:common_ring_01:vwind_test_lifering:constant
 0.3 0 0 0 0 LEGIT
 120 0 0 0 0 ACTIVATE:darvame_hleran
 1.5 0 0 0
@@ -2322,17 +2322,17 @@
 120 0 0 0 0 DOORTO:Vivec,_Arena_Pit
 10 0 0 0 0 UNTIL:cell:Vivec,_Arena_Pit
 0.5 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
 0.1 0 0 0 0 EXPECT:dead:bolvyn_venim
 0.1 0 0 0 0 EXPECT:journal:B5_VenimHort:ge:50
@@ -3049,7 +3049,7 @@
 4 0 0 0
 0.3 0 0 0 0 SLEEP:24
 4 0 0 0
-0.3 0 0 0 0 EQUIP:mw3ds_test_lifering
+0.3 0 0 0 0 EQUIP:vwind_test_lifering
 3 0 0 0
 0.1 0 0 0 0 EXPECT:health:ge:230
 120 0 0 0 0 ACTIVATE:yagrum_bagarn

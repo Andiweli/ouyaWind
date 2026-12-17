@@ -5,7 +5,7 @@
     python tools/test/run_test.py ui-g1-g9 --native --shots build/shots/ui   (each SHOT step saved there as a PNG of both screens)
     python tools/test/run_test.py perf-balmora --old3ds       (Azahar as an Old 3DS; natively, the game takes its Old 3DS profile)
 --saves <folder>: keep test_*.sav checkpoints there between native runs. --exe: another native build (build.py with
-MW3DS_NATIVE_BUILD). A case with "# data: tribunal" in its first lines runs on the Tribunal data (out/tribunal) unless
+VITAWIND_NATIVE_BUILD). A case with "# data: tribunal" in its first lines runs on the Tribunal data (out/tribunal) unless
 --data already holds Tribunal (out/tb); "# data: bloodmoon" on the Tribunal + Bloodmoon data (out/tb) unless --data
 already holds Bloodmoon; "# data: vanilla" is skipped on data with an add-on. Either add-on folder missing: the CIA
 build's out/data-tribunal-bloodmoon. Data never converted (no game.json): the case fails at once.
@@ -74,7 +74,7 @@ def run(test, start="Balmora", data="out/data", wait=300, app="", emu="", fast=F
     mwtools.load_env()
     out = []
     if not native and not emu:
-        emu = mwtools.get_env("MW3DS_EMU_DIR", "the Azahar folder")
+        emu = mwtools.get_env("VITAWIND_EMU_DIR", "the Azahar folder")
     inputs = mwtools.read_lines(mwtools.CASES / f"{test}.txt")
     # A case that needs its own start cell (character creation on the prison ship) says so on its first line,
     # "# start: <cell>"; the game skips lines that are not steps
@@ -82,19 +82,19 @@ def run(test, start="Balmora", data="out/data", wait=300, app="", emu="", fast=F
         m = re.match(r"^#\s*start:\s*(.+?)\s*$", inputs[0])
         if m:
             start = m.group(1)
-    # "# data: tribunal" in its first lines: a case of the Tribunal add-on, run on that conversion (MW3DS_TRIBUNAL_DATA,
+    # "# data: tribunal" in its first lines: a case of the Tribunal add-on, run on that conversion (VITAWIND_TRIBUNAL_DATA,
     # else out/tribunal) unless --data holds Tribunal already (out/tb: Tribunal + Bloodmoon). "# data: bloodmoon": a
-    # case of the Bloodmoon add-on, run on the Tribunal + Bloodmoon data (MW3DS_BLOODMOON_DATA, else out/tb) unless
+    # case of the Bloodmoon add-on, run on the Tribunal + Bloodmoon data (VITAWIND_BLOODMOON_DATA, else out/tb) unless
     # --data holds Bloodmoon already
     tribunal_case = any(re.match(r"^#\s*data:\s*tribunal\s*$", ln) for ln in inputs[:5])
     bloodmoon_case = any(re.match(r"^#\s*data:\s*bloodmoon\s*$", ln) for ln in inputs[:5])
     # (when that folder isn't there: the CIA build's Tribunal + Bloodmoon conversion, out/data-tribunal-bloodmoon)
     addons = data_addons(data)
     if bloodmoon_case and "bloodmoon" not in addons:
-        data = addon_data(os.environ.get("MW3DS_BLOODMOON_DATA") or "out/tb")
+        data = addon_data(os.environ.get("VITAWIND_BLOODMOON_DATA") or "out/tb")
         addons = data_addons(data)
     elif tribunal_case and "tribunal" not in addons:
-        data = addon_data(os.environ.get("MW3DS_TRIBUNAL_DATA") or "out/tribunal")
+        data = addon_data(os.environ.get("VITAWIND_TRIBUNAL_DATA") or "out/tribunal")
         addons = data_addons(data)
     # Data with no game.json was never converted (or was deleted): the game would wait at its title screen until the
     # run's time ran out, so the case fails at once instead
@@ -134,7 +134,7 @@ def run(test, start="Balmora", data="out/data", wait=300, app="", emu="", fast=F
         # native exe (which runs there) sees them
         sd_dir = (ROOT / sd).resolve() if sd else ROOT / "build" / "native" / "sd"
         saves = str((ROOT / saves).resolve()) if saves else ""
-        sd_app = sd_dir / "3ds" / "mw3ds"
+        sd_app = sd_dir / "data" / "vitawind"
         # A clean SD folder every run: saves and settings the case before left behind change what the next one starts in
         shutil.rmtree(sd_app, ignore_errors=True)
         sd_app.mkdir(parents=True, exist_ok=True)
@@ -149,12 +149,15 @@ def run(test, start="Balmora", data="out/data", wait=300, app="", emu="", fast=F
         mwtools.write_lines(sd_app / "start.txt", [start])
         env = dict(os.environ)
         env["NATIVE_SD"] = str(sd_dir)
-        env["MW3DS_DATA"] = str(ROOT / data)
+        env["VITAWIND_DATA"] = str(ROOT / data)
         # --old3ds: the game is told it runs on an Old 3DS (its O3DS profile: view, budgets, frame cap)
         env["NATIVE_OLD3DS"] = "1" if old3ds else "0"
         # The software GPU (tools/test/native/native_gpu.cpp) only when something will be looked at: it is slower
         # (a MAPCELL step saves a picture too: the cell from above, tools/convert/maprender.py)
         env["NATIVE_DRAW"] = "1" if draw or any(SHOT_STEP.search(ln) or "MAPCELL:" in ln for ln in inputs) else "0"
+        # "# screen: one" in its first lines: a case of the Vita's menus, on its one 960 x 544 screen (platform/display.hpp)
+        if any(re.match(r"^#\s*screen:\s*one\s*$", ln) for ln in inputs[:5]):
+            env["VITAWIND_ONE_SCREEN"] = "1"
         exe_path = str((ROOT / exe).resolve()) if exe else str(ROOT / mwtools.NATIVE_EXE)
         proc = subprocess.Popen([exe_path], cwd=ROOT, env=env, creationflags=mwtools.hidden_flags(),
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -170,9 +173,9 @@ def run(test, start="Balmora", data="out/data", wait=300, app="", emu="", fast=F
         shot_dir = sd_app
     else:
         for n in needs:
-            shutil.copy2(n, Path(emu) / "user" / "sdmc" / "3ds" / "mw3ds")
+            shutil.copy2(n, Path(emu) / "user" / "sdmc" / "data" / "vitawind")
         run_emu.run(inputs=inputs, wait=wait, start=start, data=data, app=app, emu=emu, fast=fast, old3ds=old3ds, stereo=stereo)
-        log = Path(emu) / "user" / "sdmc" / "3ds" / "mw3ds" / "log.txt"
+        log = Path(emu) / "user" / "sdmc" / "data" / "vitawind" / "log.txt"
         shot_dir = log.parent
 
     lines = mwtools.read_lines(log) if log.exists() else []

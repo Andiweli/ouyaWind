@@ -12,7 +12,7 @@
 0.1 0 0 0 0 ADDEFFECT:42:10:10:30:2:-:0
 0.1 0 0 0 0 MAKESPELL:e1
 0.1 0 0 0 0 SETMAGICKA:2000
-0.3 0 0 0 0 CASTAT:ajira:mw3ds_test_e1
+0.3 0 0 0 0 CASTAT:ajira:vwind_test_e1
 3 0 0 0
 0.1 0 0 0 0 EXPECT:refeffect:ajira,42:gt:0
 0.1 0 0 0 0 EXPECT:refcommanded:ajira:eq:0

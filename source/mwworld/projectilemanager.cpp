@@ -279,6 +279,7 @@ void Session::updateProjectiles(float dt)
 		i++;
 	}
 	updateCreatureFx(dt);
+	updateTorchFx(dt);
 	updateWorldFx();
 	vfxTrimTimer += dt;
 	if (vfxTrimTimer >= 0.25f)

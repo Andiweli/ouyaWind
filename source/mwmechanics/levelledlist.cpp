@@ -1,14 +1,13 @@
 // Leveled lists: candidates at the player's level, picks
 #include "mwworld/worldimp.hpp"
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
-extern "C" u32 __ctru_heap_size;
 #include <malloc.h>
 #include "mwworld/worldhelpers.hpp"
 

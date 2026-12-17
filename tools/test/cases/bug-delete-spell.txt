@@ -7,10 +7,10 @@
 0.3 0 0 0 0 SETSKILL:destruction:600+SETATTR:intelligence:100
 0.1 0 0 0 0 ADDEFFECT:14:5:5:0:2:-+MAKESPELL:zap
 0.1 0 0 0 0 SPELL:fire_bite
-0.1 0 0 0 0 EXPECT:spell:mw3ds_test_zap
+0.1 0 0 0 0 EXPECT:spell:vwind_test_zap
 # Delete on the made spell, then Yes
 1 0 0 0 0 SCREEN:magic
-0.5 0 0 0 0 MAGICSEL:mw3ds_test_zap
+0.5 0 0 0 0 MAGICSEL:vwind_test_zap
 0.5 0 0 0 0 SHOT
 0.3 0 0 0 0 RIGHT
 0.5 0 0 0 0 A
@@ -18,7 +18,7 @@
 0.3 0 0 0 0 LEFT
 0.5 0 0 0 0 A
 0.5 0 0 0 0 SHOT
-0.1 0 0 0 0 EXPECT:nospell:mw3ds_test_zap+EXPECT:spell:fire_bite
+0.1 0 0 0 0 EXPECT:nospell:vwind_test_zap+EXPECT:spell:fire_bite
 0.1 0 0 0 0 EXPECT:screen:magic
 # No keeps it
 0.5 0 0 0 0 MAGICSEL:fire_bite

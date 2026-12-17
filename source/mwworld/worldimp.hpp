@@ -57,6 +57,12 @@ struct World
 	std::vector<LevelCell> cells;
 	int current = -1;             // index into cells: where the player is
 	std::vector<LoadedCell*> loaded;   // an interior alone, or the 3 x 3 exterior cells around the player
+	// The exterior cells past those, as far as the view distance asks (ConsoleProfile::sceneryCells): their geometry as it was
+	// when they came in, at full detail, nothing in them alive, scripted or solid. One the player nears is loaded whole and
+	// this copy let go; one left behind stays as this
+	std::vector<LoadedCell*> scenery;
+	bool sceneryHidden = false;        // not drawn for now: the frames run slow (Session::adaptView)
+	void freeScenery(int keepRadius);  // those farther than that many cells from the player's (-1: all)
 	TextureCache textures;
 	struct StreamJob* streamJob = nullptr;   // an exterior cell loading on the streaming thread
 	bool streamPaused = false;               // tests (STREAM:off): no neighbour streams in; the player's own cell still loads
@@ -67,6 +73,7 @@ struct World
 	// The cell ahead first, one behind let go for it (an Old 3DS only): off until the fall through the Hlaalu Council
 	// Manor's floor it led to is understood; tests turn it on (STREAMAHEAD:on, bug-stream-ahead)
 	int streamWanted = -1;      // the neighbour a cell was let go for (an Old 3DS out of room): it streams in next
+	float sceneryRetryAt = -1e9f;   // World::time from when scenery may come in again (memory ran short)
 	bool streamAhead = false;
 	std::unordered_map<long long, int> gridIndex;   // exterior grid -> index into cells
 	// every cell's references. A deque: it grows without moving them (a vector's doubling needed one
@@ -268,7 +275,7 @@ struct World
 	// Set by the session: whether an actor notices the player (dialogue "Detected"), and whether it attacks on sight
 	std::function<bool(int)> awarenessHook, shouldAttackHook;
 	// Set by the session: give heap back now (force: not rate limited, the player's own cell is waiting for it); a neighbour
-	// whose load failed on memory waits until streamRetryAt (osGetTime) to be tried again
+	// whose load failed on memory waits until streamRetryAt (sysTimeMs) to be tried again
 	std::function<void(bool)> memoryLowHook;
 	u64 streamRetryAt = 0;
 	int currentInfo = -1;         // the response being said (its result script runs), and its topic's name
@@ -441,7 +448,7 @@ struct World
 	bool ensureRefs(int cell);                           // reads a cell's objects if not yet
 	// A cell's doors that lead somewhere: (outdoors, the spot there, the interior cell index or -1), read from its objects
 	// when they are in memory, else from its file without keeping them (a search through many cells: the Interventions)
-	struct DoorExit { bool outdoors; float pos[3]; int cell; };
+	struct DoorExit { bool outdoors; float pos[3]; int cell; float yaw; };
 	bool cellExits(int cell, std::vector<DoorExit>& out);
 	// A game that starts past character creation: what its scripts leave behind is set on each object as its cell is read in
 	// (the Census Office's inner door unlocked, the people's "state" at the end), without reading cells ahead of the player

@@ -282,9 +282,9 @@ void Session::preloadRacePreview()
 	w.stats.race = first->id;
 	w.stats.head.clear();
 	w.stats.hair.clear();
-	u64 t0 = osGetTime();
+	u64 t0 = sysTimeMs();
 	body.rebuild(w, false);
-	logf("chargen: face preview for %s read ahead in %llu ms", first->id.c_str(), osGetTime() - t0);
+	logf("chargen: face preview for %s read ahead in %llu ms", first->id.c_str(), sysTimeMs() - t0);
 	w.stats.race = race;
 	w.stats.head = head;
 	w.stats.hair = hair;
@@ -410,6 +410,12 @@ void Session::viewModelUpdate(const PlayerInput& in, float dt)
 			act.group = "Death1";
 		}
 		body.update(w, dt, speed, w.player.swimming, w.player.sneaking, weaponDrawn, act);
+	}
+	else if (w.streamThreaded && !w.stats.werewolf && (w.time >= bodyAheadAt || w.time < bodyAheadAt - 1.0f))
+	{
+		// (kept ready in first person, a look twice a second: built as SELECT was pressed, the view stood still 0.6 s)
+		bodyAheadAt = w.time + 0.5f;
+		body.rebuild(w, weaponDrawn, true);
 	}
 }
 

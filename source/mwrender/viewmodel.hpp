@@ -71,11 +71,15 @@ struct ViewModel
 	bool load(World& w);
 	void free(World& w);
 	FpPiece* piece(World& w, const std::string& name);    // cached; nullptr when missing (or short of memory: retried)
+	// The same without waiting for the card: nullptr too while a thread reads it (asked again each frame it is wanted)
+	FpPiece* pieceSoon(World& w, const std::string& name);
+	std::vector<std::string> warming;         // to be read when there is time (warm)
 	// Puts the arms together for the race and equipment (cheap when nothing changed)
 	// ammoId: the arrow or bolt sitting in the bow or crossbow ("" none)
 	void rebuild(World& w, const std::string& weaponId, const std::string& shieldId, const std::string& ammoId = "");
-	// The weapon's and shield's pieces read into the cache now, so that drawing them reads nothing (Session::warmWeapon)
-	void warm(World& w, const std::string& weaponId, const std::string& shieldId);
+	// The weapon's and shield's pieces read into the cache, so that drawing them reads nothing (Session::warmWeapon): now
+	// (behind a loading screen), or on a thread
+	void warm(World& w, const std::string& weaponId, const std::string& shieldId, bool now);
 	void play(VmAction a, const char* groupName, bool hold = false);
 	// A melee blow's follow-through ("1hChopF"): small / medium / large by its strength, 0..1 (OpenMW)
 	void playFollow(const char* groupName, float strength);

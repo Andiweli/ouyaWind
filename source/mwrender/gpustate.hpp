@@ -4,7 +4,7 @@
 // their uniforms, what is bound now, the lights, fog and gamma as last set, the frame's queues. One instance, g_gpu
 #include <vector>
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <citro3d.h>
 
 #include "mwrender/animation.hpp"
@@ -69,6 +69,7 @@ struct GpuState
 	float eyeSnap[3] = { 0.0f, 0.0f, 0.0f }; // its camera position on a 64-unit grid
 	float eye[3] = { 0.0f, 0.0f, 0.0f };     // ... and as it is
 	float uvOffset[2];
+	float tintNow[3] = { 1, 1, 1 };     // what setTint last set
 	C3D_Tex fogRamp;
 	C3D_Tex localTex;                        // local map (rendererDrawLocalMap)
 	C3D_RenderTarget* localTarget = nullptr;

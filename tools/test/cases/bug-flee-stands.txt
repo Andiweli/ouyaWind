@@ -20,7 +20,7 @@
 # back off, out of the reach of fists (128), and zap him
 1.2 0 -1 0
 0.5 0 0 0 0 FACE:scamp_creeper
-0.3 0 0 0 0 CAST:mw3ds_test_zapcreeper
+0.3 0 0 0 0 CAST:vwind_test_zapcreeper
 1.5 0 0 0
 0.1 0 0 0 0 EXPECT:refflee:scamp_creeper:eq:1
 0.1 0 0 0 0 EXPECT:refdist:scamp_creeper:gt:200

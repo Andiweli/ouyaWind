@@ -13,6 +13,7 @@ std::string skillName(const World& w, int i);
 int buttonRow(const std::vector<std::string>& labels, int& focus, float y = 208.0f, float h = 28.0f);
 std::string specName(const World& w, int i);
 void header(const std::string& title, const std::string& note = "");
+extern bool g_ownHeading;      // a window of the Vita's is being drawn: it has its own heading, and header() draws nothing
 struct Object;
 struct UiGridItem;
 UiGridItem gridItem(const Object* o, const std::string& id, int count, bool equipped);

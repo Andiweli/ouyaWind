@@ -1,6 +1,6 @@
 #pragma once
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <citro3d.h>
 #include <string>
@@ -159,6 +159,7 @@ struct Actor
 	float lastXY[2] = { 1e9f, 1e9f };  // where it stood last frame
 	bool showWeapon = false;
 	bool torchOut = false;             // holds its torch out (night, out of a fight: World::actorTorchOut)
+	bool torchSprites = false;         // its torch's fire and smoke are particles now (Session::updateTorchFx): not its quads
 	bool bothHands = false;            // its group uses both hands (fists, a spell, two-handed weapons): no shield shown
 	float alpha = 1.0f;                // drawn see-through below 1: Invisibility, Chameleon (actorSeeThrough)
 	u8 tint[3] = { 64, 64, 64 };       // the light where it was placed (x 64), its library meshes lit by it

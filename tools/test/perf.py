@@ -64,7 +64,7 @@ def main():
         elif m := HEAP.search(line):
             cols["peak"].append(float(m[2]))
             cols["largest"].append(float(m[3]))
-    head = [l for l in lines if "MW3DS start" in l][:1]
+    head = [l for l in lines if "Vita-Wind start" in l][:1]
     out = [f"log: {args.log}", *(h.split("] ", 1)[-1] for h in head), f"seconds: {seconds} ({args.skip} skipped)"]
     names = {"fps": "fps", "cpu": "CPU ms (citro3d)", "work": "frame work ms", "update": "update ms", "world": "  world",
              "player": "  player", "stream": "  stream", "ai": "  ai", "scripts": "  scripts", "other": "  other",

@@ -1,6 +1,6 @@
 """Door route between two interior cells of the Tribunal data (for the Mournhold uber cases).
 
-  MW3DS_TRIBUNAL=1 python3.13 tools/test/trib_route.py "Mournhold, Godsreach" "Old Mournhold: Bazaar Sewers"
+  VITAWIND_TRIBUNAL=1 python3.13 tools/test/trib_route.py "Mournhold, Godsreach" "Old Mournhold: Bazaar Sewers"
 
 Prints the shortest chain (--avoid <text> skips cells whose name has that text) of cells by doors (a DOORTO per hop). Names case free; `--list <text>` lists matching cells.
 """
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "convert"))
-os.environ.setdefault("MW3DS_TRIBUNAL", "1")
+os.environ.setdefault("VITAWIND_TRIBUNAL", "1")
 from mwfiles import cell_refs, read_game  # noqa: E402
 
 

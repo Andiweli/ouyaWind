@@ -8,7 +8,7 @@
 #include "components/debug/profile.hpp"
 #include "mwbase/session.hpp"
 #include "mwmechanics/combathelpers.hpp"
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <cstdio>
 #include <malloc.h>
 #include <array>
@@ -657,11 +657,20 @@ void Session::greetings(float dt)
 		float head[3] = { r.pos[0], r.pos[1], r.pos[2] + 110.0f }, eye[3] = { w.player.feet[0], w.player.feet[1], playerEyeZ(w.player) };
 		if (!w.lineOfSight(head, eye) || !awarenessCheck(i))
 			continue;
+		const u64 from = sysTick();
 		const Info* info = dialogueVoiced(w, *hello, i);
+		const u64 found = sysTick();
 		r.greeted = true;
 		r.helloTimer = 2.0f;
+		std::string text;
 		if (info && !info->sound.empty())
-			say(i, info->sound, dialogueSubstitute(w, info->text, i));
+			text = dialogueSubstitute(w, info->text, i);
+		const u64 read = sysTick();
+		if (info && !info->sound.empty())
+			say(i, info->sound, text);
+		if (sysTick() - from > kSysTickHz / 100)
+			logf("greet: %s: the line looked up in %.1f ms, its text read in %.1f, its voice in %.1f", r.id.c_str(),
+				sysTicksToMs(found - from), sysTicksToMs(read - found), sysTicksToMs(sysTick() - read));
 	}
 }
 

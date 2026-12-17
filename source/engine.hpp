@@ -1,6 +1,6 @@
 #pragma once
 
-// The game as OpenMW's OMW::Engine: start-up, the frame loop and the exit, shared by the console build and the PC test
+// The game as OpenMW's OMW::Engine: start-up, the frame loop and the exit, shared by the Vita build and the PC test
 // build (appMain, platform/platform.hpp, runs one)
 #include <cstddef>
 #include <vector>
@@ -21,8 +21,6 @@ struct Engine
 	void shutdown();
 
 	// What the frame loop keeps from one frame to the next
-	bool isNew3ds = false;
-	bool romfs = false;
 	C3D_RenderTarget* top = nullptr;
 	C3D_RenderTarget* topRight = nullptr;      // the right eye (drawn only in stereo 3D)
 	C3D_RenderTarget* bottom = nullptr;

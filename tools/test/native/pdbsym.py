@@ -2,8 +2,8 @@
 faults) lists offsets from the exe's base; this reads the public symbols straight from the .pdb zig writes next to the
 exe (MSF 7.0, S_PUB32 records) and names the function each offset falls in. No debugger or LLVM tools needed.
 
-  python tools/test/native/pdbsym.py build/native/mw3ds-native.exe 194bd0 1760b1 ...
-  python tools/test/native/pdbsym.py build/native/mw3ds-native.exe --prof native_prof.txt [rows]   (NATIVE_PROF=1 samples)
+  python tools/test/native/pdbsym.py build/native/vitawind-native.exe 194bd0 1760b1 ...
+  python tools/test/native/pdbsym.py build/native/vitawind-native.exe --prof native_prof.txt [rows]   (NATIVE_PROF=1 samples)
 Use the exe that crashed: offsets from another build mean nothing.
 """
 import bisect

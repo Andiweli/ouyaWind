@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include "platform/pad.hpp"
+#include "mwgui/brand.hpp"
 #include "components/debug/debuglog.hpp"
 #include "mwgui/windowmanagerimp.hpp"
 #include "mwbase/session.hpp"
@@ -24,6 +26,18 @@ void Session::useSkill(int skill, int use, float amount)
 
 void Session::drawReview()
 {
+	if (wideScreen())
+	{
+		Brand::heading("Review your information", "");
+		wideStats(true);
+		if (uiIn().down & KEY_A)
+		{
+			logf("chargen: review accepted");
+			givePlayerStartSpells();
+			closeScreen();
+		}
+		return;
+	}
 	header("Review your information");
 	const PlayerStats& s = w.stats;
 	const GameData& g = w.game;

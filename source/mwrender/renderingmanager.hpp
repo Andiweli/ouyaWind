@@ -1,6 +1,6 @@
 #pragma once
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <vector>
 
 #include "mwworld/worldimp.hpp"
@@ -13,8 +13,8 @@ enum { DRAWP_WAIT, DRAWP_SKY, DRAWP_CULL, DRAWP_OPAQUE, DRAWP_DISTANT, DRAWP_LAY
 extern float g_profDraw[DRAWP_COUNT];
 static inline void drawProfAdd(int pass, u64& since)
 {
-	u64 now = svcGetSystemTick();
-	g_profDraw[pass] += (now - since) * 1000.0f / SYSCLOCK_ARM11;
+	u64 now = sysTick();
+	g_profDraw[pass] += (now - since) * 1000.0f / kSysTickHz;
 	since = now;
 }
 
@@ -113,6 +113,7 @@ void rendererDrawGlow(const float pos[3], float size, u32 rgba);
 void rendererDrawSprites(const float* pos, const float* half, int n, C3D_Tex* tex, u32 rgba, const u32* colors = nullptr, bool additive = true);
 // Particle sprite counts: a new frame's start (drawExtras, first eye), and the last whole frame's wanted and drawn
 // (at most g_profile.spriteBudget an eye; natively only frames a SHOT saves are drawn)
+void rendererOwnLight(bool on);
 void rendererSpriteFrame();
 // Every visual's live particles counted (first eye), and the share of them each draws so all fit the budget evenly
 void rendererSpritesWanted(float n);       // n particles, times the visual's nearness weight

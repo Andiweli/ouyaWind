@@ -1,7 +1,7 @@
 // EXPECT values: references (lights, locks, traps, scripts, sounds), the view model
 #include "mwrender/npcanimation.hpp"
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

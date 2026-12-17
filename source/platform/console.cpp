@@ -1,76 +1,79 @@
+#include <cmath>
 #include "platform/console.hpp"
+#include <algorithm>
 #include <cstdlib>
 
 ConsoleProfile g_profile;
-bool g_sysCoreThreads = false;
+PictureDials g_picture;
 
-void consoleProfileInit(bool new3ds, size_t heapBytes)
+void pictureApply()
 {
 	ConsoleProfile& p = g_profile;
-	if (new3ds)
-	{
-		p.slowCpu = false;
-		p.frameCap = 60;
-		p.capSteps = false;
-		p.viewScaleMin = 0.6f;
-		p.viewScaleMax = 1.0f;
-		p.keepViewIndoors = false;
-		p.viewEases = true;          // (user, 2026-11-11: the New 3DS keeps the fog easing in and out)
-		p.viewFloorFps = 29.0f;      // (frames past a 60 Hz refresh wait for the next: 30 ms of work showed 23-25 fps)
-		p.workCap = 45.0f;
-		p.actorViewLimit = 0.0f;
-		p.actorDetailScale = 1.0f;
-		p.detailScale = 1.0f;
-		p.skinEvery[0] = 2, p.skinEvery[1] = 3, p.skinEvery[2] = 4;
-		// People are posed by time, as on an Old 3DS, a step above it (user, 2026-10-27): 30 a second for the three most in
-		// view, 15 for the rest near and the middle, 10 far. Counted in frames with the steps shortened below 50 fps, a
-		// Balmora street at 30 fps was posed 1.8 x as often and ran slower (perf-new3ds-pose-budget)
-		p.poseHz[0] = 30.0f, p.poseHz[1] = 15.0f, p.poseHz[2] = 10.0f;
-		p.poseFull = 3;
-		p.rgb565 = false;
-		p.cmdBufScale = 8;           // room for both eyes of a busy town
-		p.goldenEyeAtStart = false;
-	}
-	else
-	{
-		// A CPU a third as fast: a steady 20 fps outdoors (an even share of the screen's 60 Hz), 30 indoors (20 when a
-		// room is too heavy), a shorter view outdoors, people drawn and animated less far
-		p.slowCpu = true;
-		p.frameCap = 30;
-		p.capSteps = true;
-		p.viewScaleMin = 0.3f;       // (2150 units: as far as it closes in to hold 20 fps)
-		p.viewScaleMax = 0.8f;
-		p.keepViewIndoors = true;
-		p.viewEases = false;         // (the longest and the middle view: easing out from its shortest it sat there for minutes)
-		p.viewFloorFps = 19.5f;      // (its 20 cap: a steady 20 measures 19.9 to 20.1 over a second)
-		p.workCap = 70.0f;
-		p.actorViewLimit = 4000.0f;
-		p.actorDetailScale = 0.67f;
-		p.detailScale = 0.8f;        // (the size tiers' 2500 / 5000 / 10000 as 2000 / 4000 / 8000: trial-detail-distance)
-		p.skinEvery[0] = 2, p.skinEvery[1] = 4, p.skinEvery[2] = 6;
-		// People are posed by time, not frames: counted in frames, a crowd that dropped the cap to 20 fps was posed
-		// 10, 5 and 3 times a second and looked choppy. Near, up to 20 a second for the two most in view (the rest
-		// near take the middle's 10), far 6.7; all the posing of a busy Balmora was under a millisecond of the frame
-		p.poseHz[0] = 20.0f, p.poseHz[1] = 10.0f, p.poseHz[2] = 20.0f / 3.0f;
-		p.poseFull = 2;
-		p.rgb565 = false;            // (16-bit banded the sky and the fog; the GPU and its memory are the New 3DS's)
-		p.cmdBufScale = 2;           // 1.5 MB of linear memory back: a busy town peaked at 18% of 1 MB (a second eye draws only
-		                             // while it fits: Session::stereoTarget)
-		p.goldenEyeAtStart = true;
-	}
-	// MW3DS_VIDEO_FULLANIM (PC recordings only, never set on a console): every actor posed and re-skinned every frame,
+	PictureDials& d = g_picture;
+	d.view = std::clamp(d.view, kViewMinPct, kViewMaxPct);
+	d.detail = std::clamp(d.detail, kDetailMinPct, kDetailMaxPct);
+	d.people = std::clamp(d.people, kPeopleMinPct, kPeopleMaxPct);
+	d.motion = std::clamp(d.motion, 0, 2);
+	d.hud = std::clamp(d.hud, kHudMinPct, kHudMaxPct);
+	p.viewScaleMax = d.view / 100.0f;
+	p.viewScaleMin = 0.6f;
+	p.detailScale = d.detail / 100.0f;
+	// (no farther than the view reaches before the fog has taken most of it: 7168 units at 100 %)
+	d.scenery = std::clamp(d.scenery, 0, kSceneryMax);
+	p.sceneryCells = std::clamp((int)ceilf((71.68f * d.view - 2000.0f) / 8192.0f), 1, 1 + d.scenery);
+	p.actorDetailScale = d.people / 100.0f;
+	// (people stand in the loaded cells alone, whose edge is 8192 away at the nearest)
+	p.actorViewLimit = d.people > 100 ? std::min(8000.0f, 60.0f * d.people) : 0.0f;
+	static const unsigned kSkin[3][3] = { { 2, 3, 4 }, { 1, 2, 3 }, { 1, 1, 2 } };
+	static const float kPose[3][3] = { { 30.0f, 15.0f, 10.0f }, { 60.0f, 30.0f, 15.0f }, { 60.0f, 60.0f, 30.0f } };
+	static const int kFull[3] = { 3, 6, 16 };
+	for (int i = 0; i < 3; i++)
+		p.skinEvery[i] = kSkin[d.motion][i], p.poseHz[i] = kPose[d.motion][i];
+	p.poseFull = kFull[d.motion];
+	// (60: a frame that misses its refresh takes 33 ms, so an average of 19 is one in seven missed)
+	p.viewSlowMs = d.aim >= 60 ? 19.0f : 34.5f;
+	p.viewRoomMs = d.aim >= 60 ? 13.5f : 27.0f;
+}
+
+void consoleProfileInit(size_t heapBytes)
+{
+	ConsoleProfile& p = g_profile;
+	// The Vita: four Cortex-A9 cores at 444 MHz (three the game's), a CPU of the New 3DS's class (804 MHz ARM11s, but the
+	// A9 does more a clock). The New 3DS's row to start from, until the Vita's own frame times say otherwise
+	p.slowCpu = false;
+	p.frameCap = 60;
+	p.capSteps = false;
+	p.viewScaleMin = 0.6f;
+	p.viewScaleMax = 1.0f;
+	p.keepViewIndoors = false;
+	p.viewEases = true;
+	p.viewFloorFps = 29.0f;
+	p.viewSlowMs = 34.5f;
+	p.viewRoomMs = 27.0f;
+	p.workCap = 45.0f;
+	p.actorViewLimit = 0.0f;
+	p.actorDetailScale = 1.0f;
+	p.detailScale = 1.0f;
+	p.sceneryCells = 1;
+	p.skinEvery[0] = 2, p.skinEvery[1] = 3, p.skinEvery[2] = 4;
+	p.poseHz[0] = 30.0f, p.poseHz[1] = 15.0f, p.poseHz[2] = 10.0f;
+	p.poseFull = 3;
+	p.rgb565 = false;
+	p.cmdBufScale = 8;
+	p.goldenEyeAtStart = false;      // (two sticks)
+	// VITAWIND_VIDEO_FULLANIM (PC recordings only, never set on a console): every actor posed and re-skinned every frame,
 	// so a filmed crowd moves smoothly instead of at the budget's 15 a second
-	if (getenv("MW3DS_VIDEO_FULLANIM"))
+	if (getenv("VITAWIND_VIDEO_FULLANIM"))
 	{
 		p.skinEvery[0] = p.skinEvery[1] = p.skinEvery[2] = 1;
 		p.poseHz[0] = p.poseHz[1] = p.poseHz[2] = 60.0f;
 		p.poseFull = 64;
 	}
 	p.smallHeap = heapBytes < (64u << 20);
-	p.refBudget = p.smallHeap ? 5000 : 20000;
-	// (sounds are DSP-ADPCM, a little over a quarter of the PCM16 the caps were once set for: half the bytes holds
-	// nearly twice the sounds)
-	p.soundCacheBytes = p.smallHeap ? 1u << 20 : 3u << 20;
+	// (the Vita's heap is twice the New 3DS's: more of the world kept, and many more sounds)
+	p.refBudget = p.smallHeap ? 5000 : heapBytes >= (160u << 20) ? 40000 : 20000;
+	// (sounds are DSP-ADPCM, a little over a quarter of PCM16)
+	p.soundCacheBytes = p.smallHeap ? 1u << 20 : heapBytes >= (160u << 20) ? 16u << 20 : 3u << 20;
 	p.cleanAtDoors = p.smallHeap;
 	p.streamWaitsForBlock = p.smallHeap;
 	p.spriteBudget = p.slowCpu ? 200 : 400;

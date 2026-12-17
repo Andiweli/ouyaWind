@@ -1,7 +1,7 @@
 # Bloodmoon (the optional add-on)
 
 Bloodmoon.esm comes in only when the data is converted with the add-on (`level.py --bloodmoon`, or
-`MW3DS_BLOODMOON=1` for every converter), on its own or with Tribunal (`--tribunal --bloodmoon`, the Game of the Year
+`VITAWIND_BLOODMOON=1` for every converter), on its own or with Tribunal (`--tribunal --bloodmoon`, the Game of the Year
 set the tests run on: `out/tb`). Without it the data is the vanilla or Tribunal game's, byte for byte as before, and
 the engine behaves as before: everything below reads what the data says (`game.json`'s `"addons"`), never a build
 switch. This page is a skeleton: the sections below fill in as the work lands (the plan's phases).

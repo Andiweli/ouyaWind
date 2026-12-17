@@ -58,8 +58,8 @@ def main():
     ap.add_argument("--old3ds", action="store_true")
     a = ap.parse_args()
 
-    emu = a.emu or mwtools.get_env("MW3DS_EMU_DIR", "the Azahar folder")
-    chain_save = Path(emu) / "user" / "sdmc" / "3ds" / "mw3ds" / "test_chain.sav"
+    emu = a.emu or mwtools.get_env("VITAWIND_EMU_DIR", "the Azahar folder")
+    chain_save = Path(emu) / "user" / "sdmc" / "data" / "vitawind" / "test_chain.sav"
     tests = [t for part in a.tests for t in part.split(",") if t]
     if not tests:
         tests = sorted((p.stem for p in mwtools.CASES.glob("mq-ch*.txt")), key=lambda n: int(re.sub(r"\D", "", n) or 0))
@@ -70,7 +70,7 @@ def main():
         tests = chain_cases(tests, a.resume_from)
     logs = Path(a.logs) if a.logs else ROOT / "build" / "suite-logs"
     logs.mkdir(parents=True, exist_ok=True)
-    log = Path(emu) / "user" / "sdmc" / "3ds" / "mw3ds" / "log.txt"
+    log = Path(emu) / "user" / "sdmc" / "data" / "vitawind" / "log.txt"
     for t in tests:
         out = run_test.run(t, start=a.start, data=a.data, wait=a.wait, emu=emu, app=a.app, fast=a.fast, old3ds=a.old3ds)
         if log.exists():            # (an emulator that died at boot wrote none: the verdict line says so)

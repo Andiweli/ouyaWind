@@ -151,7 +151,7 @@ void Session::drawTop()
 	{
 		// both eyes draw them; the time moves on once a frame (the left eye's pass)
 		static u64 last = 0;
-		u64 now = osGetTime();
+		u64 now = sysTimeMs();
 		float dt = last && hudEye == 0 ? fminf(0.1f, (now - last) / 1000.0f) : 0.0f;
 		if (hudEye == 0)
 			last = now;

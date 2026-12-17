@@ -2,7 +2,7 @@
 
 // What the token files share
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

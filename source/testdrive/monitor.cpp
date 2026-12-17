@@ -1,5 +1,6 @@
 // monitor: checks that run every frame of a test (actors, floors, cells)
 #include <algorithm>
+#include "platform/gpumem.hpp"
 #include <array>
 #include <functional>
 #include <sys/stat.h>
@@ -282,6 +283,8 @@ void Session::monitorCellChanged()
 	monitorCell = w.current;
 	if (w.current < 0)
 		return;
+	// (a test run's: every door's cell looked up by name held the Vita up 50 to 330 ms in play, as each cell was entered)
+	if (autotest)
 	w.forLoadedRefs([&](int i) {
 		const Ref& r = w.refs[i];
 		if (!r.hasDest || r.destEnd)
@@ -293,7 +296,7 @@ void Session::monitorCellChanged()
 				r.destHasGrid ? "an exterior cell" : r.destCell.c_str(), (int)r.destUnconverted);
 	});
 	std::vector<unsigned long>& m = cellMemory[w.cellName()];
-	unsigned long freeKb = linearSpaceFree() / 1024;
+	unsigned long freeKb = gpuMemAvail() / 1024;
 	// what holds linear memory: textures, loaded cells' geometry, their people, distant land, decoded sounds (the rest:
 	// the GPU's command buffer, the UI, sky, effects)
 	u32 geometry = 0, actorBytes = 0;

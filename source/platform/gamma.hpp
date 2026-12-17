@@ -2,10 +2,10 @@
 
 // Gamma (Options): a curve on the light the world is drawn with, light ^ (1 / gamma), as Morrowind's own gamma slider.
 // Black stays black and full light stays full: only the dim middle comes up, so torches and Light spells still matter.
-// Auto gamma adds a lift for bright surroundings (the 3DS screen washes out in sunlight) from a light reading:
-// - a New 3DS / New 3DS XL: the inner camera's lux from QTM (the face tracking service), read every few seconds
-// - the others (Old 3DS, Old 2DS, New 2DS XL): the inner camera itself, read only while a loading screen is up
-// The value used eases toward its target, so the picture never jumps.
+// Auto gamma adds a lift for bright surroundings from a light reading. The 3DS read one (QTM's lux, or the inner camera at
+// loading screens); the Vita has no light sensor a game can read, so there it does nothing (SENSOR_NONE), and only the
+// tests' stand-in readings (gammaTestLux, gammaTestLuma) drive it. The value used eases toward its target, so the
+// picture never jumps.
 
 extern int g_gammaPct;               // settings.txt gamma=80..180 (percent: 100 is the vanilla look)
 extern int g_autoGamma;              // settings.txt autogamma=on|off; -1: not chosen (on with QTM, off with the camera)

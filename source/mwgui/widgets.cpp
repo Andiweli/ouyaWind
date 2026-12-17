@@ -1,5 +1,10 @@
+#include "platform/sys.hpp"
+#include "platform/display.hpp"
 #include "mwgui/widgets.hpp"
+#include "platform/gpumem.hpp"
+#include "platform/pad.hpp"
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -49,7 +54,7 @@ struct IconPage { C3D_Tex tex; bool loaded = false; u32 failedAt = 0, used = 0; 
 static std::vector<IconPage> s_iconPages;
 static std::string s_dataDir;
 int g_uiIconMisses = 0;                 // icons not drawn, their page not in memory (EXPECT:iconmisses)
-static const int kMaxIconPages = 8;     // loaded at once (128 KB each); unused ones go first
+static const int kMaxIconPages = 13;     // loaded at once (128 KB each); unused ones go first
 
 static std::unordered_map<std::string, std::vector<std::string>> s_wrapCache;
 
@@ -207,7 +212,7 @@ void uiArtDir(const char* dataDir)
 
 bool uiArt(const std::string& file, int w, int h, float x, float y, float dw, float dh)
 {
-	u64 now = osGetTime();
+	u64 now = sysTimeMs();
 	auto it = s_art.find(file);
 	ArtTex* a;
 	if (it == s_art.end())
@@ -245,13 +250,16 @@ bool uiArt(const std::string& file, int w, int h, float x, float y, float dw, fl
 // so the last load screen's splash and the title picture sat in linear memory through play)
 void uiArtIdle()
 {
-	artEvict(osGetTime());
+	artEvict(sysTimeMs());
 }
 
 // The item icon pages let go when the last menu closes (up to a megabyte of linear memory that only menus draw from;
 // the next menu reads its pages again, as the first one did)
 void uiIconsRelease()
 {
+	// (the Vita keeps them: 3.4 MB of its hundred, against 150 ms a page read again at every menu opened)
+	if (kOneScreen)
+		return;
 	for (auto& p : s_iconPages)
 		if (p.loaded)
 		{
@@ -278,8 +286,64 @@ static u32 themeColor(const char* key, u32 fallback)
 	return it != s_def.colors.end() ? it->second : fallback;
 }
 
+// The Vita's icon pages, read once by a thread of their own while the game starts: s_iconsIn[0 .. s_iconsRead) are done, and
+// the main thread takes them over as it draws (iconsTake). No thread (the PC build): each is read when first drawn
+struct IconIn { C3D_Tex tex; bool ok = false; };
+static std::vector<IconIn> s_iconsIn;
+static std::vector<std::string> s_iconFiles;
+static std::atomic<int> s_iconsRead{ 0 };
+static std::atomic<bool> s_iconsStop{ false };
+static SysThread* s_iconThread = nullptr;
+static int s_iconsTaken = 0;
+
+static void iconThread(void*)
+{
+	for (size_t i = 0; i < s_iconFiles.size() && !s_iconsStop; i++)
+	{
+		s_iconsIn[i].ok = loadTex(s_iconFiles[i], &s_iconsIn[i].tex, GPU_LINEAR);
+		s_iconsRead.store((int)i + 1, std::memory_order_release);
+	}
+}
+
+static void iconsTake()
+{
+	for (const int ready = s_iconsRead.load(std::memory_order_acquire); s_iconsTaken < ready; s_iconsTaken++)
+	{
+		IconIn& in = s_iconsIn[s_iconsTaken];
+		IconPage& pg = s_iconPages[s_iconsTaken];
+		if (in.ok && !pg.loaded)
+			pg.tex = in.tex, pg.loaded = true;
+		else if (in.ok)
+			C3D_TexDelete(&in.tex);
+	}
+}
+
+static void iconsStop()
+{
+	if (!s_iconThread)
+		return;
+	s_iconsStop = true;
+	sysThreadJoin(s_iconThread, -1);
+	sysThreadFree(s_iconThread);
+	s_iconThread = nullptr;
+	iconsTake();
+}
+
+static void iconsStart()
+{
+	if (!kOneScreen || s_iconPages.empty())
+		return;
+	s_iconFiles.clear();
+	for (auto& p : s_def.iconPages)
+		s_iconFiles.push_back(s_dataDir + "/" + p.first);
+	s_iconsIn.assign(s_iconFiles.size(), IconIn());
+	s_iconsRead = 0, s_iconsTaken = 0, s_iconsStop = false;
+	s_iconThread = sysThreadCreate(iconThread, nullptr, 96 * 1024, 4, CORE_AUDIO, "mw-icons");
+}
+
 void uiFreeTheme()
 {
+	iconsStop();
 	LinearGuard guard;
 	if (s_fontOn)
 		C3D_TexDelete(&s_fontTex);
@@ -315,6 +379,7 @@ void uiLoadTheme(const char* dataDir, const UiThemeDef& def)
 	if (!def.atlasFile.empty())
 		s_atlasOn = loadTex(dir + def.atlasFile, &s_atlasTex, GPU_NEAREST, true);
 	s_iconPages.resize(def.iconPages.size());
+	iconsStart();
 	// Morrowind.ini colours
 	col::text = themeColor("normal", col::text);
 	col::textOver = themeColor("normal_over", col::textOver);
@@ -334,7 +399,7 @@ void uiLoadTheme(const char* dataDir, const UiThemeDef& def)
 static u32 texelSum(const C3D_Tex& t)
 {
 	// (in VRAM no stray write of ours reaches it, and reading it back from there is slow)
-	if (inVram(t.data))
+	if (!t.data || inVram(t.data))
 		return 1;
 	const u32* p = (const u32*)t.data;
 	u32 n = C3D_TexCalcTotalSize(t.size, t.maxLevel) / 4, h = 2166136261u;
@@ -358,7 +423,7 @@ void uiCheckTheme()
 			s_fontSum = h;
 		else if (h != s_fontSum)
 			monitorOnce("uifont", "the UI font's texture changed in memory (at %p, %lu KB free in linear memory)",
-				s_fontTex.data, linearSpaceFree() / 1024);
+				s_fontTex.data, gpuMemAvail() / 1024);
 	}
 	if (s_atlasOn)
 	{
@@ -367,7 +432,7 @@ void uiCheckTheme()
 			s_atlasSum = h;
 		else if (h != s_atlasSum)
 			monitorOnce("uiatlas", "the UI frames' texture changed in memory (at %p, %lu KB free in linear memory)",
-				s_atlasTex.data, linearSpaceFree() / 1024);
+				s_atlasTex.data, gpuMemAvail() / 1024);
 	}
 }
 
@@ -375,6 +440,16 @@ const UiInput& uiIn()
 {
 	return s_in;
 }
+
+void uiBlock()
+{
+	s_in.down = s_in.held = s_in.up = 0;
+	s_in.touching = s_in.tapped = false;
+	s_in.dragDX = s_in.dragDY = 0;
+	s_in.stickX = s_in.stickY = 0.0f;
+}
+
+void uiRestore(const UiInput& in) { s_in = in; }
 
 void uiConsume(u32 keys)
 {
@@ -582,9 +657,10 @@ void uiDisc(float cx, float cy, float r, u32 color)
 {
 	sumDraw("d", 1, cx, cy, r, 0.0f, color);
 	g_uiDraws++;
-	for (int i = 0; i < kRoundSides; i++)
+	const int sides = r > 100.0f ? 72 : r > 30.0f ? 40 : kRoundSides;      // (the Vita's wheel is large)
+	for (int i = 0; i < sides; i++)
 	{
-		float a0 = i * 6.2831853f / kRoundSides, a1 = (i + 1) * 6.2831853f / kRoundSides;
+		float a0 = i * 6.2831853f / sides, a1 = (i + 1) * 6.2831853f / sides;
 		C2D_DrawTriangle(cx, cy, color, cx + r * cosf(a0), cy + r * sinf(a0), color, cx + r * cosf(a1), cy + r * sinf(a1),
 			color, 0.5f);
 	}
@@ -613,9 +689,10 @@ void uiRing(float cx, float cy, float r0, float r1, u32 color)
 {
 	sumDraw("o", 1, cx, cy, r0, r1, color);
 	g_uiDraws++;
-	for (int i = 0; i < kRoundSides; i++)
+	const int sides = r1 > 100.0f ? 72 : r1 > 30.0f ? 40 : kRoundSides;      // (the Vita's wheel is large)
+	for (int i = 0; i < sides; i++)
 	{
-		float a0 = i * 6.2831853f / kRoundSides, a1 = (i + 1) * 6.2831853f / kRoundSides;
+		float a0 = i * 6.2831853f / sides, a1 = (i + 1) * 6.2831853f / sides;
 		float c0 = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
 		C2D_DrawTriangle(cx + r0 * c0, cy + r0 * s0, color, cx + r1 * c0, cy + r1 * s0, color, cx + r1 * c1, cy + r1 * s1,
 			color, 0.5f);
@@ -776,9 +853,12 @@ bool uiIcon(int icon, float x, float y, float size)
 	if (page >= (int)s_iconPages.size())
 		return false;
 	sumDraw("i", 1, x, y, size, 0.0f, (u32)icon);
+	iconsTake();
 	IconPage& pg = s_iconPages[page];
 	if (!pg.loaded)
 	{
+		if (s_iconThread && page >= s_iconsTaken)
+			return false;                 // (on its way)
 		// (one that couldn't load, linear memory full, is tried again every 60 frames, 2 or 3 s: it stayed an icon-less box
 		// all session)
 		if (pg.failedAt && s_frame - pg.failedAt < 60)
@@ -900,7 +980,7 @@ int uiList(UiList& list, float x, float y, float w, float h, const std::vector<s
 	list.scroll = fmaxf(0.0f, fminf(list.scroll, fmaxf(0.0f, content - h)));
 
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - (y + h)), (u32)(320 - (x + w)), (u32)(240 - y), (u32)(320 - x));
+	C2D_Clip(x, y, w, h);
 	for (size_t i = 0; i < rows.size(); i++)
 	{
 		float ry = y + i * rowH - list.scroll;
@@ -941,14 +1021,13 @@ int uiList(UiList& list, float x, float y, float w, float h, const std::vector<s
 			float cy0 = fmaxf(ry, y), cy1 = fminf(ry + rowH, y + h);
 			if (cy1 > cy0)
 			{
-				C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - cy1), (u32)(320 - (x + 4 + lead + room)), (u32)(240 - cy0),
-					(u32)(320 - (x + lead)));
+				C2D_Clip(x + lead, cy0, 4 + room, cy1 - cy0);
 				uiText(x + 4 + lead - shift, ry + 2, scale, colour, rows[i]);
 				if (shift > 0.0f)
 					uiText(x + 4 + lead - shift + textW + 40.0f, ry + 2, scale, colour, rows[i]);
 				C2D_Flush();
 			}
-			C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - (y + h)), (u32)(320 - (x + w)), (u32)(240 - y), (u32)(320 - x));
+			C2D_Clip(x, y, w, h);
 		}
 		if (uiHit(x, fmaxf(ry, y), w, fminf(rowH, y + h - ry)))
 		{
@@ -957,7 +1036,7 @@ int uiList(UiList& list, float x, float y, float w, float h, const std::vector<s
 		}
 	}
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+	C2D_ClipOff();
 	return result;
 }
 
@@ -994,7 +1073,7 @@ int uiWrapList(UiList& list, float x, float y, float w, float h, const std::vect
 	list.scroll = fmaxf(0.0f, fminf(list.scroll, fmaxf(0.0f, content - h)));
 
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - (y + h)), (u32)(320 - (x + w)), (u32)(240 - y), (u32)(320 - x));
+	C2D_Clip(x, y, w, h);
 	for (size_t i = 0; i < rows.size(); i++)
 	{
 		float ry = y + top[i] - list.scroll, rh = top[i + 1] - top[i];
@@ -1016,7 +1095,7 @@ int uiWrapList(UiList& list, float x, float y, float w, float h, const std::vect
 		}
 	}
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+	C2D_ClipOff();
 	return result;
 }
 
@@ -1041,7 +1120,7 @@ void uiTextBox(UiScroll& s, float x, float y, float w, float h, const std::strin
 		s.scroll -= s_in.dragDY;
 	s.scroll = fmaxf(0.0f, fminf(s.scroll, fmaxf(0.0f, content - h)));
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - (y + h)), (u32)(320 - (x + w)), (u32)(240 - y), (u32)(320 - x));
+	C2D_Clip(x, y, w, h);
 	for (size_t i = 0; i < lines.size(); i++)
 	{
 		float ly = y + i * lh - s.scroll;
@@ -1050,7 +1129,7 @@ void uiTextBox(UiScroll& s, float x, float y, float w, float h, const std::strin
 		uiText(x + 4, ly, scale, col::text, lines[i]);
 	}
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+	C2D_ClipOff();
 }
 
 int uiLinkTextBox(UiLinkText& t, long revision, float x, float y, float w, float h, const std::string& text,
@@ -1150,7 +1229,7 @@ int uiLinkTextBox(UiLinkText& t, long revision, float x, float y, float w, float
 	}
 	int hit = -1;
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - (y + h)), (u32)(320 - (x + w)), (u32)(240 - y), (u32)(320 - x));
+	C2D_Clip(x, y, w, h);
 	bool inChosen = false;                             // within the words of the link chosen with the keys
 	for (size_t i = 0; i < t.words.size(); i++)
 	{
@@ -1168,7 +1247,7 @@ int uiLinkTextBox(UiLinkText& t, long revision, float x, float y, float w, float
 	if (keys && hit < 0 && (s_in.down & KEY_A) && t.sel >= 0 && t.sel < (int)t.words.size())
 		hit = t.words[t.sel].link;
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+	C2D_ClipOff();
 	return hit;
 }
 
@@ -1246,7 +1325,7 @@ void uiTextBoxPictures(UiScroll& s, float x, float y, float w, float h, const st
 		s.scroll -= s_in.dragDY;
 	s.scroll = fmaxf(0.0f, fminf(s.scroll, fmaxf(0.0f, content - h)));
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - (y + h)), (u32)(320 - (x + w)), (u32)(240 - y), (u32)(320 - x));
+	C2D_Clip(x, y, w, h);
 	float by = y - s.scroll;
 	for (auto& b : blocks)
 	{
@@ -1255,7 +1334,7 @@ void uiTextBoxPictures(UiScroll& s, float x, float y, float w, float h, const st
 		by += b.h;
 	}
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+	C2D_ClipOff();
 }
 
 // (OpenMW's BookFormatter fills a page and starts the next where a line no longer fits, in the same way)
@@ -1297,6 +1376,12 @@ void uiDrawPage(const UiPage& page, float x, float y, float w, float scale, u32 
 		drawPageBlock(b, x, y + b.y, w, scale, color);
 }
 
+void uiPiecePart(const char* name, float x, float y, float w, float h, float part)
+{
+	if (uiHasPiece(name))
+		drawPiece(*findPiece(name), x, y, w, h, part);
+}
+
 int uiItemGrid(UiGrid& grid, float x, float y, float w, float h, const std::vector<UiGridItem>& items, bool keys)
 {
 	const float cell = 36.0f;
@@ -1331,7 +1416,7 @@ int uiItemGrid(UiGrid& grid, float x, float y, float w, float h, const std::vect
 	grid.scroll = fmaxf(0.0f, fminf(grid.scroll, fmaxf(0.0f, content - h)));
 
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - (y + h)), (u32)(320 - (x + w)), (u32)(240 - y), (u32)(320 - x));
+	C2D_Clip(x, y, w, h);
 	for (int i = 0; i < n; i++)
 	{
 		float cx = left + (i % cols) * cell, cy = y + (i / cols) * cell - grid.scroll;
@@ -1378,6 +1463,6 @@ int uiItemGrid(UiGrid& grid, float x, float y, float w, float h, const std::vect
 		}
 	}
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+	C2D_ClipOff();
 	return result;
 }

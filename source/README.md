@@ -16,11 +16,12 @@ The folders and file names follow OpenMW's, so a rule is found in the file of th
 | `mwgui/` | The screens, one file per OpenMW window (`inventorywindow`, `tradewindow`, `journalwindow` ...); `widgets.cpp` is the UI toolkit |
 | `mwdialogue/`, `mwscript/`, `mwsound/`, `mwinput/`, `mwstate/` | Dialogue, script functions (`*extensions.cpp`), sound, input, saves |
 | `components/` | The script compiler and interpreter (`scriptfunctions.hpp` is the function table), log, files, settings, misc; `esm3/load*.hpp` the game data's records as OpenMW names them (`loadnpc.hpp`: `ActorDef`), `fallback/` Morrowind.ini's sky and weathers |
-| `platform/` | The 3DS itself (no OpenMW counterpart): console profile, heaps, linear memory, the light sensor |
+| `platform/` | The console itself (no OpenMW counterpart): the API the game uses (`sys.hpp` threads, locks and the clock; `gpumem.hpp`; `pad.hpp`; `audioout.hpp`; `display.hpp`; `textinput.hpp`), the console profile, the GPU pools as the game uses them (`linear.hpp`); `platform/vita/` implements it on the Vita (VITA.md) |
+| `legacy/` | The 3DS graphics calls (citro3d, citro2d, tex3ds) the renderer and UI still make until they are rebuilt on GXM: answered by `platform/vita/legacygpu.cpp` on the Vita, `tools/test/native/native_gpu.cpp` on the PC |
 | `testdrive/` | The test driver (no counterpart): step runner, movement, `EXPECT` values (`expect*.cpp`), tokens (`ops*.cpp`), monitors |
-| `shaders/`, `extern/` | PICA vertex shaders; cJSON |
+| `shaders/`, `extern/` | The 3DS's PICA vertex shaders (the reference for the Vita's Cg ones); cJSON, the diagnostic screen's font |
 
-`engine.cpp` is the game loop (OpenMW's `engine.cpp`), shared by the console's `main.cpp` and the PC test build.
+`engine.cpp` is the game loop (OpenMW's `engine.cpp`), shared by the Vita's `platform/vita/main.cpp` and the PC test build.
 
 A `*helpers.hpp` is a folder's private header: what a few of its files share, not for use elsewhere. New code goes
 in the file OpenMW keeps the same rule in; a new `EXPECT` value, token or script function goes in the part of its

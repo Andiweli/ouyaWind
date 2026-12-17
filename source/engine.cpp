@@ -1,7 +1,11 @@
-// The game (Engine): start-up, the title screen, loading, input and the frame loop, shared by the console build and
-// the PC test build. Each build's entry file (source/main.cpp, tools/test/native/main_native.cpp) is a few lines:
-// what differs between them goes through platform/platform.hpp, so the two can't drift apart.
-#include <3ds.h>
+// The game (Engine): start-up, the title screen, loading, input and the frame loop, shared by the Vita build and the PC
+// test build. Each build's entry file (source/platform/vita/main.cpp, tools/test/native/main_native.cpp) is a few lines:
+// what differs between them goes through platform/platform.hpp and the platform's headers, so the two can't drift apart.
+#include "platform/sys.hpp"
+#include "platform/gpumem.hpp"
+#include "platform/pad.hpp"
+#include "platform/display.hpp"
+#include "platform/textinput.hpp"
 #include <citro2d.h>
 #include <citro3d.h>
 #include <algorithm>
@@ -14,6 +18,8 @@
 #include <vector>
 
 #include "engine.hpp"
+#include "mwgui/setupscreen.hpp"
+#include "mwstate/omwsave.hpp"
 #include "mwsound/soundmanagerimp.hpp"
 #include "mwrender/objectpaging.hpp"
 #include "platform/linear.hpp"
@@ -28,42 +34,31 @@
 #include "testdrive/steprunner.hpp"
 #include "mwinput/inputmanagerimp.hpp"
 #include "mwgui/loadingscreen.hpp"
+#include "components/vfs/manager.hpp"
 
-extern "C" u32 __ctru_heap_size, __ctru_linear_heap_size;
+// Game data: the memory card's copy wins (the converter's output, copied over), else a copy packed into the VPK
+static const char* kCardDataDir = "ux0:data/vitawind/data";
+static const char* kAppDataDir = "app0:data";
+// Morrowind's own Data Files (its archives and loose files: components/vfs), which the Vita reads textures and sounds from
+static const char* kDataFilesDir = "ux0:data/vitawind/Data Files";
+// Without a folder of our own, the one OpenMW's Vita port uses (the same files, only ever read)
+static const char* kOpenMwDataFilesDir = "ux0:data/openmw/Data Files";
 
-// Game data: SD card copy wins (fast dev loop), else the copy packed into the CIA RomFS
-static const char* kSdDataDir = "sdmc:/3ds/mw3ds/data";
-static const char* kRomfsDataDir = "romfs:/data";
-
-// (inFormat: the render target's colour format, RGBA8, or RGB565 on an Old 3DS; outFormat: the screen's, RGB8, or
-// RGB565 on an Old 3DS: the transfer engine never signals the end of an RGB565 -> RGB8 copy on the console, and the
-// frame waits for it for ever (3dbrew, Transfer Engine; issue #43). Azahar and the native build signal any copy)
-#define DISPLAY_TRANSFER_FLAGS(inFormat, outFormat) \
-	(GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) | \
-	GX_TRANSFER_IN_FORMAT(inFormat) | GX_TRANSFER_OUT_FORMAT(outFormat) | \
-	GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO))
-
-// libctru's __appExit calls this once main has returned and newlib's exit() has closed every file still open, before
-// the SD card and the services go. The watchdog's thread ends here: its stack is on the heap libctru frees next. And
-// romfs is unmounted here, not among main's exit steps: the distant land's file stays open on romfs across sessions,
-// and exit() closing it after romfsExit() had emptied romfs's slot in the device table was a data abort in _close_r
-// (address 0xc, "main at exit: process" in crash.txt) that left the console on a black screen, from Save and quit and
-// from the HOME menu closing the game alike
-static bool s_romfs = false;
-
-extern "C" void userAppExit(void)
+// The platform's own parts let go of, last of all: at the quit, or when the start ends before play. The watchdog's thread
+// first (it writes to the log), the log, then the screen and the GPU's memory it is drawn in
+static void platformDown()
 {
 	watchdogStop();
-	if (s_romfs)
-		romfsExit();
+	logExit();
+	diagExit();
+	gpuMemExit();
 }
 
 static const char* const kSavePath = kAutosavePath;
 
-// The top screen's targets (the right eye drawn only while 3D is on): a pair with the 24-bit depth buffer and a pair
-// with the 16-bit one, both made at the start (Engine::topDepth16).
-// The colour buffer: 32-bit on both consoles (platform/console.hpp rgb565 keeps the 16-bit one, half the buffer and the
-// copy to the screen each frame: it banded the sky and the fog on an Old 3DS)
+// The 3D view's targets, as the 3DS build made them (the right eye drawn only while stereo is on: never on the Vita, but
+// for a test that asks): a pair with the 24-bit depth buffer and a pair with the 16-bit one (Engine::topDepth16). Made
+// through the legacy citro3d layer, which draws nothing yet: the GXM renderer will make the Vita's own
 void Engine::createTopTargets()
 {
 	GPU_COLORBUF colorFmt = g_profile.rgb565 ? GPU_RB_RGB565 : GPU_RB_RGBA8;
@@ -87,12 +82,10 @@ void Engine::createTopTargets()
 // The screen's output comes from the pair in use (the other pair keeps its buffers, drawn on nothing)
 void Engine::useTopDepth(bool depth16)
 {
-	u32 transfer = g_profile.rgb565 ? DISPLAY_TRANSFER_FLAGS(GX_TRANSFER_FMT_RGB565, GX_TRANSFER_FMT_RGB565)
-		: DISPLAY_TRANSFER_FLAGS(GX_TRANSFER_FMT_RGBA8, GX_TRANSFER_FMT_RGB8);
 	top = topPair[depth16][0];
 	topRight = topPair[depth16][1];
-	C3D_RenderTargetSetOutput(top, GFX_TOP, GFX_LEFT, transfer);
-	C3D_RenderTargetSetOutput(topRight, GFX_TOP, GFX_RIGHT, transfer);
+	C3D_RenderTargetSetOutput(top, GFX_TOP, GFX_LEFT, 0);
+	C3D_RenderTargetSetOutput(topRight, GFX_TOP, GFX_RIGHT, 0);
 	topDepth16 = depth16;
 	logf("display: top depth %s", depth16 ? "16-bit" : "24-bit and stencil");
 }
@@ -101,9 +94,9 @@ int Engine::go()
 {
 	if (!prepare())
 		return 0;
-	while (aptMainLoop())
-		if (!frame())
-			break;
+	while (frame())
+	{
+	}
 	shutdown();
 	return 0;
 }
@@ -111,99 +104,64 @@ int Engine::go()
 // Consoles, screens, the data, the title screen and the first session; false: the player quit before playing
 bool Engine::prepare()
 {
-	APT_CheckNew3DS(&isNew3ds);
-	if (isNew3ds)
-		osSetSpeedupEnable(true);
-	// What this console can do: from its CPU and from the heap it got (platform/console.hpp)
-	consoleProfileInit(isNew3ds, __ctru_heap_size);
-	// A slow CPU's one game core is busy drawing: cells stream in on the system core. Half of it may be ours (a cell
-	// took 2.5 to 3.7 s to stream at 30%); the usual 30% if the system won't give that
-	u32 sysCorePercent = 0;
-	if (g_profile.slowCpu)
-	{
-		g_sysCoreThreads = R_SUCCEEDED(APT_SetAppCpuTimeLimit(50)) || R_SUCCEEDED(APT_SetAppCpuTimeLimit(30));
-		APT_GetAppCpuTimeLimit(&sysCorePercent);
-	}
-
-	// The Old 3DS's 16-bit colour buffer goes to a 16-bit top screen (see DISPLAY_TRANSFER_FLAGS). The screens'
-	// framebuffers are in VRAM, beside the render targets (a few MB of its 6 free): a MB of linear memory back for cells
-	platformClearVram();
-	gfxInit(g_profile.rgb565 ? GSP_RGB565_OES : GSP_BGR8_OES, GSP_BGR8_OES, true);
-	// The bottom screen is double-buffered as the top one is: with one framebuffer each frame was drawn into the picture
-	// being shown, and scrolling text tore (part of the screen a frame ahead of the rest). A frame that doesn't draw it
-	// (the HUD is drawn every third frame) doesn't swap it either: citro3d swaps a screen only when a target on it was
-	// drawn, so the last one drawn stays up
-	// gfxInit lights the screens on buffers that hold whatever VRAM had (multicoloured static, on an Old 2DS and when
-	// started from FBI): they stay forced black until the first black frame below is up
-	GSPGPU_SetLcdForceBlack(1);
-	// GPU commands of a whole frame (both eyes, bottom screen): overflowing it is a panic, so it is
-	// generous, the renderer stops drawing near the end and 3D backs off when one eye uses too much.
-	// (an Old 3DS's is half: platform/console.cpp)
+	// The log first (ux0:data/vitawind/log.txt): everything after it says how it went
+	logInit();
+	crashHandlerInstall(0);
+	// What this console can do (platform/console.hpp)
+	consoleProfileInit(sysHeapBytes());
+	// Morrowind's Data Files indexed, then the GPU's memory, and the diagnostic screen in it: from here on the Vita shows
+	// the log as it grows
+	struct stat st;
+	const char* dataFilesDir = kDataFilesDir;
+	if (stat(kDataFilesDir, &st) != 0 && stat(kOpenMwDataFilesDir, &st) == 0)
+		dataFilesDir = kOpenMwDataFilesDir;
+	Vfs::init(dataFilesDir);
+	gpuMemInit();
+	diagInit();
+	padInit();
+	watchdogStart();
 	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * g_profile.cmdBufScale);
 	C2D_Init(4096);
 	C2D_Prepare();
-	irrstInit();
-	logInit();
-	crashHandlerInstall(0);
-	watchdogStart();
 	linearLockInit();
-	char sysCore[64] = "";
-	if (g_sysCoreThreads)
-		snprintf(sysCore, sizeof(sysCore), ", cells stream on the system core (%lu%% of it ours)", (unsigned long)sysCorePercent);
-	logf("MW3DS start, %s, heap %lu KB, linear %lu KB, memory mode %lu%s", isNew3ds ? "New 3DS" : "Old 3DS",
-		__ctru_heap_size / 1024, __ctru_linear_heap_size / 1024, (unsigned long)osGetApplicationMemType(), sysCore);
+	logf("Vita-Wind start, heap %lu KB, GPU memory %lu KB, CDRAM %lu KB", (unsigned long)(sysHeapBytes() / 1024),
+		(unsigned long)(gpuMemTotal() / 1024), (unsigned long)(cdramTotal() / 1024));
 	logf("console: %s CPU, %s heap (%d objects, %u KB of sounds kept)", g_profile.slowCpu ? "slow" : "fast",
 		g_profile.smallHeap ? "small" : "large", g_profile.refBudget, g_profile.soundCacheBytes / 1024);
 	gammaInit();
-	romfs = R_SUCCEEDED(romfsInit());
-	s_romfs = romfs;                   // (unmounted in userAppExit)
-	struct stat st;
-	logf("memory: %s, heap %lu KB, linear %lu KB (%lu KB free)", isNew3ds ? "New 3DS" : "Old 3DS",
-		__ctru_heap_size / 1024, __ctru_linear_heap_size / 1024, linearSpaceFree() / 1024);
 	// The cells' collision and all a cell's read builds in an arena of their own, set aside while the heap is still whole
-	// (platform/cellarena.hpp): about 1.1 MB a cell, nine on an Old 3DS (at 8 MB Solstheim's seven filled it, and the
-	// rest went to the heap), nine and to spare on a New one
+	// (platform/cellarena.hpp): about 1.1 MB a cell, nine and to spare
 	cellArenaInit(g_profile.smallHeap ? (10u << 20) : (14u << 20));
 	g_scriptArena.init(g_profile.smallHeap ? (1u << 20) : (2u << 20), "the script trees read back");
 
-	logf("display: top screen %s", g_profile.rgb565 ? "16-bit, copied RGB565 to RGB565" : "24-bit, copied RGBA8 to RGB8");
 	createTopTargets();
 	bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
-	// A black frame at once, through the GPU, before the screens are let go of black. (Cleared by the CPU instead,
-	// the console stopped on a data abort: VRAM isn't the program's to write)
 	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 	clearTop(top, 0x000000FF);
 	C3D_RenderTargetClear(bottom, C3D_CLEAR_ALL, 0x000000FF, 0);
 	C3D_FrameEnd(0);
-	for (int i = 0; i < 3; i++)        // (the frame is swapped in on a VBlank once the GPU is done with it)
-		gspWaitForVBlank();
-	GSPGPU_SetLcdForceBlack(0);
 	rendererInit();
 	uiInit();
-	// A CIA with its data inside uses that (whatever an older copy left on the card); the dev build and
-	// the program-only CIA read the card's
-	dataDir = romfs && stat("romfs:/data/game.json", &st) == 0 ? kRomfsDataDir
-		: stat(kSdDataDir, &st) == 0 ? kSdDataDir : kRomfsDataDir;
-	logf("romfs %s, data dir %s", romfs ? "mounted" : "absent", dataDir);
-	int maxTex = dataMaxTex(dataDir);
-	logf("data: textures up to %d texels%s", maxTex, maxTex ? "" : " (not recorded: converted before max_tex)");
-	// (not for a scripted test run: the native Old 3DS suite runs the New 3DS's data on purpose)
-	bool scriptedRun = stat("sdmc:/3ds/mw3ds/autoinput.txt", &st) == 0;
-	if (!isNew3ds && maxTex > kOld3dsMaxTex && scriptedRun)
-		logf("data made for a New 3DS on an Old 3DS: a scripted run, going on");
-	if (!isNew3ds && maxTex > kOld3dsMaxTex && !scriptedRun)
+	dataDir = stat(kCardDataDir, &st) == 0 ? kCardDataDir : kAppDataDir;
+	logf("data dir %s", dataDir);
+	Vfs::addLooseRoot(std::string(dataDir) + "/files");       // (the Vita converter's: tools/convert/vita.py)
+	char gameJson[96];
+	snprintf(gameJson, sizeof(gameJson), "%s/game.json", dataDir);
+	if (stat(gameJson, &st) != 0)
+		logf("NO GAME DATA: %s is missing. Convert your Morrowind with the converter and copy its data folder to "
+			"%s (VITA.md)", gameJson, kCardDataDir);
+	// (what is missing said on the screen, and what to do about it)
+	if (!setupReady(dataDir, dataFilesDir))
 	{
-		logf("data made for a New 3DS on an Old 3DS: showing the wrong console screen, then quitting");
-		wrongConsoleScreen(top, bottom, maxTex);
 		uiExit();
 		rendererExit();
 		C2D_Fini();
 		C3D_Fini();
-		irrstExit();
-		logExit();
-		gfxExit();
+		platformDown();
 		return false;
 	}
+	int maxTex = dataMaxTex(dataDir);
+	logf("data: textures up to %d texels%s", maxTex, maxTex ? "" : " (not recorded: converted before max_tex)");
 	if (!audioInit(dataDir))
 		noSoundScreen(top, bottom);
 	drawLoading(top, bottom, "Loading...");
@@ -214,11 +172,11 @@ bool Engine::prepare()
 	// (a scripted run makes each crosshair pick the long way too, and the two must agree: worldPick)
 	g_pickCheck = session->autotest;
 	logBuffered(!session->autotest);          // play: the log written every 2 s, tests every line
-	u64 loadStart = osGetTime();
-	// sdmc:/3ds/mw3ds/start.txt: name of the cell to start in (e.g. "Seyda Neen"), skipping chargen,
+	u64 loadStart = sysTimeMs();
+	// ux0:data/vitawind/start.txt: name of the cell to start in (e.g. "Seyda Neen"), skipping chargen,
 	// or "save:<path>" to continue from that save (test runs skip the title screen)
 	std::string startCell, startSave;
-	if (FILE* sf = fopen("sdmc:/3ds/mw3ds/start.txt", "r"))
+	if (FILE* sf = fopen("ux0:data/vitawind/start.txt", "r"))
 	{
 		char line[128] = {};
 		if (fgets(line, sizeof(line), sf))
@@ -236,10 +194,10 @@ bool Engine::prepare()
 	}
 	// Normal play: title screen to pick a save (autosave, own saves, bundled starting points) or a new
 	// game. Scripted test runs and start.txt skip it and start fresh.
-	testRun = session->autotest || stat("sdmc:/3ds/mw3ds/autocam.txt", &st) == 0;
-	// MW3DS_INTRO (a recording of the start, tools/test/video.py): a scripted run first plays the logos and shows the
+	testRun = session->autotest || stat("ux0:data/vitawind/autocam.txt", &st) == 0;
+	// VITAWIND_INTRO (a recording of the start, tools/test/video.py): a scripted run first plays the logos and shows the
 	// title screen for five seconds, then carries on as it would
-	if (testRun && getenv("MW3DS_INTRO"))
+	if (testRun && getenv("VITAWIND_INTRO"))
 	{
 		loadStartupTheme(dataDir);
 		startupMovie(top, bottom, dataDir, "bethesda_logo");
@@ -263,16 +221,14 @@ bool Engine::prepare()
 			rendererExit();
 			C2D_Fini();
 			C3D_Fini();
-			irrstExit();
-			logExit();
-			gfxExit();
+			platformDown();
 			return false;
 		}
 		logf("title: %s", startSave.empty() ? "new game" : startSave.c_str());
 		MARK("after the title");
 		drawLoading(top, bottom, "Loading...");
 		MARK("loading screen drawn");
-		loadStart = osGetTime();
+		loadStart = sysTimeMs();
 	}
 	session->dataDir = dataDir;
 	{
@@ -297,22 +253,21 @@ bool Engine::prepare()
 		rendererExit();
 		C2D_Fini();
 		C3D_Fini();
-		irrstExit();
-		logExit();
-		gfxExit();
+		platformDown();
 		return false;
 	}
 	session->savePath = kSavePath;      // test runs still save (at the end of scripted input)
+	session->adoptOpenmw();
 	memoryReserveTake();
 	logf("load %s in %llu ms, linear free %lu KB, heap used %d KB", loaded ? "ok" : "FAILED",
-		osGetTime() - loadStart, linearSpaceFree() / 1024, mallinfo().uordblks / 1024);
+		sysTimeMs() - loadStart, gpuMemAvail() / 1024, mallinfo().uordblks / 1024);
 
 	RenderCamera spawnCam = { { session->w.player.feet[0], session->w.player.feet[1],
 		session->w.player.feet[2] + PLAYER_EYE_HEIGHT }, session->w.player.yaw, 0.0f };
 	autocam = loadAutocam(spawnCam);
-	autoShot = autocam.empty() && autoinput.empty() && stat("sdmc:/3ds/mw3ds/autoshot", &st) == 0;
+	autoShot = autocam.empty() && autoinput.empty() && stat("ux0:data/vitawind/autoshot", &st) == 0;
 
-	lastTick = svcGetSystemTick();
+	lastTick = sysTick();
 	statTick = lastTick;
 	return true;
 }
@@ -329,6 +284,9 @@ bool Engine::retryFromTitle(bool& loadedOut)
 			needs[0] = (char)toupper((unsigned char)needs[0]);
 		std::string notice = needs.empty() ? "That save couldn't be read. Choose another, or a new game."
 			: "That save needs the " + needs + " add-on, which this game data doesn't have. Choose another, or a new game.";
+		if (!g_omwProblem.empty())
+			notice.swap(g_omwProblem);
+		g_omwProblem.clear();
 		delete session;
 		session = new Session();
 		session->dataDir = dataDir;
@@ -352,23 +310,21 @@ bool Engine::retryFromTitle(bool& loadedOut)
 // One pass of the loop: input, the scripted step, the update, both screens drawn; false: the loop ends
 bool Engine::frame()
 {
-	hidScanInput();
-	irrstScanInput();
-	u32 down = hidKeysDown(), held = hidKeysHeld(), up = hidKeysUp();
+	padScan();
+	u32 down = padDown(), held = padHeld(), up = padUp();
 	if (!loaded && (down & KEY_START))
 		return false;
 	if (loaded && session->wantQuit)
 		return false;
 
-	u64 now = svcGetSystemTick();
-	float dt = fminf((float)(now - lastTick) / SYSCLOCK_ARM11, 0.1f);
+	u64 now = sysTick();
+	float dt = fminf((float)(now - lastTick) / kSysTickHz, 0.1f);
 	lastTick = now;
 	t += dt;
 
 	// Touch: taps and drags for the bottom-screen UI
 	UiInput ui = {};
-	touchPosition tp;
-	hidTouchRead(&tp);
+	PadTouch tp = padTouch();
 	bool touching = held & KEY_TOUCH;
 	// The scripted tests press the classic buttons, or the layout a CONTROLS: step chose
 	if (session->autotest)
@@ -430,14 +386,10 @@ bool Engine::frame()
 			session->setName("Tester");
 		else
 		{
-			SwkbdState kb;
 			char name[32] = {};
-			swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, 24);
-			swkbdSetHintText(&kb, "What is your name?");
-			swkbdSetValidation(&kb, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
-			SwkbdButton button = swkbdInputText(&kb, name, sizeof(name));
-			session->setName(button == SWKBD_BUTTON_CONFIRM ? name : "Stranger");
-			lastTick = svcGetSystemTick();
+			bool confirmed = textInput(name, sizeof(name), "What is your name?", "", TEXT_INPUT_NORMAL, 24, true);
+			session->setName(confirmed ? name : "Stranger");
+			lastTick = sysTick();
 		}
 	}
 	// The name of the spell / item being made, or the journal's search: the system keyboard, starting from the
@@ -448,7 +400,6 @@ bool Engine::frame()
 			session->setText(true, session->typedText);
 		else
 		{
-			SwkbdState kb;
 			char text[256] = {};
 			bool search = session->wantText == Session::TEXT_SEARCH;
 			bool console = session->wantText == Session::TEXT_CONSOLE;      // a script line (Options > Console)
@@ -456,21 +407,15 @@ bool Engine::frame()
 			bool offer = session->wantText == Session::TEXT_OFFER;          // the gold offered in a barter: the number pad
 			bool count = session->wantText == Session::TEXT_BARTERCOUNT;  // how many of a stack: the number pad, no more digits than the stack has
 			std::string countHint = "How many? At most " + std::to_string(session->barterCountMax);
-			if (offer)
-				swkbdInit(&kb, SWKBD_TYPE_NUMPAD, 2, 6);
-			else if (count)
-				swkbdInit(&kb, SWKBD_TYPE_NUMPAD, 2, (int)std::to_string(session->barterCountMax).size());
-			else
-				swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, console || classDesc ? 200 : 31);
-			swkbdSetHintText(&kb, offer ? "Your offer (gold)" : count ? countHint.c_str() : console ? "Script line, e.g. Player->AddItem gold_001 100" : search ? "Search"
+			int maxChars = offer ? 6 : count ? (int)std::to_string(session->barterCountMax).size()
+				: console || classDesc ? 200 : 31;
+			const char* hint = offer ? "Your offer (gold)" : count ? countHint.c_str() : console ? "Script line, e.g. Player->AddItem gold_001 100" : search ? "Search"
 				: classDesc ? "Describe your class" : session->wantText == Session::TEXT_CLASSNAME ? "Name your class"
-				: session->screen == SCR_ENCHANT ? "Name the item" : "Name the spell");
-			swkbdSetInitialText(&kb, session->textNow().c_str());
-			if (!search && !console && !classDesc && !offer)
-				swkbdSetValidation(&kb, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
-			SwkbdButton button = swkbdInputText(&kb, text, sizeof(text));
-			session->setText(button == SWKBD_BUTTON_CONFIRM, text);
-			lastTick = svcGetSystemTick();
+				: session->screen == SCR_ENCHANT ? "Name the item" : "Name the spell";
+			bool confirmed = textInput(text, sizeof(text), hint, session->textNow().c_str(),
+				offer || count ? TEXT_INPUT_NUMBER : TEXT_INPUT_NORMAL, maxChars, !search && !console && !classDesc && !offer);
+			session->setText(confirmed, text);
+			lastTick = sysTick();
 		}
 	}
 	// A movie: the game waits; A, B or START skips it
@@ -485,12 +430,22 @@ bool Engine::frame()
 		linearRetire();
 		C2D_Prepare();
 		C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
-		clearTop(top, 0x000000FF);
-		C2D_SceneBegin(top);
-		session->movieDraw();
-		uiClearBottom(bottom, C2D_Color32(0, 0, 0, 255));
-		C2D_SceneBegin(bottom);
-		uiTextCentered(160, 110, 0.45f, col::textDim, "A: skip");
+		if (kOneScreen)
+		{
+			displayLayout(DISPLAY_PLAY);
+			C3D_RenderTargetClear(C2D_Canvas(), C3D_CLEAR_ALL, 0x000000FF, 0);
+			C2D_SceneBegin(C2D_Canvas());
+			session->movieDraw();
+		}
+		else
+		{
+			clearTop(top, 0x000000FF);
+			C2D_SceneBegin(top);
+			session->movieDraw();
+			uiClearBottom(bottom, C2D_Color32(0, 0, 0, 255));
+			C2D_SceneBegin(bottom);
+			uiTextCentered(160, 110, 0.45f, col::textDim, "A: skip");
+		}
 		C2D_Flush();
 		MARK("frame end");
 		g_mainFrames++;
@@ -501,13 +456,13 @@ bool Engine::frame()
 	{
 		if (down & KEY_START)
 			session->toggleGameMenu();
-		u64 updStart = svcGetSystemTick();
+		u64 updStart = sysTick();
 		MARK("session update");
 		session->frameDt = dt;         // (the frame's own time: a menu's panning goes on while the world stands still)
 		session->update(in, session->worldPaused() || g_halt ? 0.0f : dt);      // (a menu stops the world; the test driver keeps its own clock)
 		MARK("after update");
 		extern float g_profWorldMs;
-		g_profWorldMs += (svcGetSystemTick() - updStart) * 1000.0f / SYSCLOCK_ARM11;
+		g_profWorldMs += (sysTick() - updStart) * 1000.0f / kSysTickHz;
 		// `new` ran out and spent the reserve: memory back before the next allocation finds none
 		if (g_memoryLow)
 			session->relieveMemory();
@@ -542,6 +497,7 @@ bool Engine::frame()
 		if (!testRun && !retryFromTitle(loaded))
 			return false;
 		session->savePath = kSavePath;
+		session->adoptOpenmw();
 		// a test reload: still a test (and still invincible if it was), its Display settings kept as the case set them
 		session->autotest = !autoinput.empty();
 		// (a scripted run makes each crosshair pick the long way too, and the two must agree: worldPick)
@@ -555,7 +511,7 @@ bool Engine::frame()
 		session->testGod = testGodKept;
 		session->testGodBlows = testGodBlowsKept;
 		session->testLegit = testLegitKept;
-		lastTick = svcGetSystemTick();
+		lastTick = sysTick();
 		return true;
 	}
 
@@ -566,7 +522,7 @@ bool Engine::frame()
 		drawLoading(top, bottom, text.c_str());
 		LoadingProgress progress(top, bottom, text);
 		session->finishTravel();
-		lastTick = svcGetSystemTick();
+		lastTick = sysTick();
 		return true;
 	}
 
@@ -591,7 +547,7 @@ bool Engine::frame()
 				session->w.player.feet[1] = (lc.gy + 0.5f) * 8192.0f;
 			}
 			session->w.enterCell(ci);
-			lastTick = svcGetSystemTick();
+			lastTick = sysTick();
 			return true;
 		}
 		cam = autocam[poseIndex].cam;
@@ -599,7 +555,7 @@ bool Engine::frame()
 			autocamShot = true;
 	}
 
-	u64 workEnd = svcGetSystemTick();       // the frame's update, before waiting for the GPU
+	u64 workEnd = sysTick();       // the frame's update, before waiting for the GPU
 	// The first frames after a load say how far they get (a GPU hang would stop in FrameBegin)
 	static int traced = 0;
 	bool trace = loaded && traced < 3;
@@ -613,13 +569,15 @@ bool Engine::frame()
 		u64 since = workEnd;
 		drawProfAdd(DRAWP_WAIT, since);     // (how long the GPU still had on the last frame)
 	}
+	const u64 retireFrom = sysTick();
 	linearRetire();                         // the GPU is done with what the update freed
+	const float retireMs = sysTicksToMs(sysTick() - retireFrom);
 	if (trace)
 		logf("frame %d: GPU done with the previous frame", traced);
 	if (autocamShot)
 	{
 		char path[64];
-		snprintf(path, sizeof(path), "sdmc:/3ds/mw3ds/shot_%02d.bmp", (int)poseIndex);
+		snprintf(path, sizeof(path), "ux0:data/vitawind/shot_%02d.bmp", (int)poseIndex);
 		screenshotSave(path);
 		poseIndex++;
 		poseFrames = 0;
@@ -629,13 +587,13 @@ bool Engine::frame()
 	if ((autoShot && t >= 3.0f) || autoShotNow)
 	{
 		autoShot = false;
-		logf("autoshot: %s", screenshotSave("sdmc:/3ds/mw3ds/shot.bmp") ? "saved" : "FAILED");
+		logf("autoshot: %s", screenshotSave("ux0:data/vitawind/shot.bmp") ? "saved" : "FAILED");
 	}
 	if (stepShot)
 	{
 		stepShot = false;
 		char path[64];
-		snprintf(path, sizeof(path), "sdmc:/3ds/mw3ds/shot_step_%02d.bmp", stepShots++);
+		snprintf(path, sizeof(path), "ux0:data/vitawind/shot_step_%02d.bmp", stepShots++);
 		logf("stepshot: %s %s", path, screenshotSave(path) ? "saved" : "FAILED");
 	}
 	if (!driver.failShot.empty())
@@ -643,30 +601,26 @@ bool Engine::frame()
 		logf("drive: screenshot %s %s", driver.failShot.c_str(), screenshotSave(driver.failShot.c_str()) ? "saved" : "FAILED");
 		driver.failShot.clear();
 	}
-	// MW3DS_FAILFAST=1 (the PC test build): the run ends at its first failure (after its screenshot): a fix is tried on
+	// VITAWIND_FAILFAST=1 (the PC test build): the run ends at its first failure (after its screenshot): a fix is tried on
 	// that, not on the failures it drags after it, each a step running to its limit. Never on the console
 	else if (g_testFailed && platformFailFast())
 	{
-		logf("autoinput: stopped at the first failure (MW3DS_FAILFAST)");
+		logf("autoinput: stopped at the first failure (VITAWIND_FAILFAST)");
 		platformRunOver();
 	}
 
-	u64 drawSince = svcGetSystemTick();
+	u64 drawSince = sysTick();
 	if (loaded)
 		session->updateLocalMap();
 	drawProfAdd(DRAWP_MAP, drawSince);
 
 	// Stereo 3D: eases in and out; the screen leaves 3D mode only once the depth is gone
-	float slider = g_test3dSlider >= 0.0f ? g_test3dSlider : osGet3DSliderState();
+	float slider = g_test3dSlider >= 0.0f ? g_test3dSlider : 0.0f;       // (the Vita has no 3D screen: only a test's)
 	float target = loaded && !autoShotNow && poseIndex >= autocam.size() ? session->stereoTarget(slider, dt) : 0.0f;
 	float& amount = session->stereoAmount;
 	amount = target > amount ? fminf(target, amount + dt * 2.0f) : fmaxf(target, amount - dt * 2.0f);
 	bool wantStereo = amount > 0.0f || target > 0.0f;
-	if (wantStereo != stereoOn)
-	{
-		gfxSet3D(wantStereo);
-		stereoOn = wantStereo;
-	}
+	stereoOn = wantStereo;
 	// (16 bits of depth: Options > Display, g_depthMode; a scripted run asks for it with DEPTH16:on)
 	bool want16 = g_testDepth16 || g_depthMode == DEPTH_16 || (g_depthMode == DEPTH_16_IN_3D && wantStereo);
 	if (want16 != topDepth16)
@@ -757,6 +711,10 @@ bool Engine::frame()
 				<< sh;
 		clear = curved;
 	}
+	// (how the 3DS's two screens share the Vita's one this frame: platform/display.hpp)
+	const bool displayPlaying = loaded && session->screen == SCR_NONE && session->messages.empty() && !session->wantName;
+	const bool displayWide = loaded && session->wideScreen();          // (a menu made for the Vita: the canvas's too)
+	displayLayout(!loaded ? DISPLAY_TITLE : displayPlaying || displayWide ? DISPLAY_PLAY : DISPLAY_MENU);
 	float eyeCmd = 0.0f;
 	float aimDepth = stereoOn && loaded ? session->aimDepth() : 0.0f;
 	int hudDrawsLeft = 0, worldDrawsLeft = 0;
@@ -793,7 +751,7 @@ bool Engine::frame()
 				monitorOnce(("eyes:" + session->w.cellName()).c_str(), "the world drew %d things in the left eye and %d in the right (%s)",
 					worldDrawsLeft, worldDraws, session->w.cellName().c_str());
 		}
-		drawSince = svcGetSystemTick();
+		drawSince = sysTick();
 		if (loaded && !replayed && poseIndex >= autocam.size())
 			session->drawExtras(cam.pos, eye == 1, !g_camHeld);
 		drawProfAdd(DRAWP_EXTRAS, drawSince);
@@ -829,7 +787,17 @@ bool Engine::frame()
 		g_uiDraws = 0;
 		if (loaded)
 		{
-			if (!g_hudOff)
+			if (!g_hudOff && kOneScreen && displayPlaying)
+			{
+				C2D_SceneBegin(C2D_Canvas());
+				session->drawPlayHud();
+			}
+			else if (displayWide)
+			{
+				C2D_SceneBegin(C2D_Canvas());
+				session->drawWide();
+			}
+			else if (!g_hudOff)
 				session->drawTop();
 			else
 			{
@@ -838,7 +806,7 @@ bool Engine::frame()
 			}
 		}
 		else
-			uiTextCentered(200, 110, 0.6f, col::header, "Load failed - see sdmc:/3ds/mw3ds/log.txt");
+			uiTextCentered(200, 110, 0.6f, col::header, "Load failed - see ux0:data/vitawind/log.txt");
 		// The same HUD in both eyes: a pass that drew a different number of things is a one-eye element
 		if (loaded && stereoOn)
 		{
@@ -859,7 +827,10 @@ bool Engine::frame()
 	// most of it shows the same for minutes. Menus and messages draw every frame (taps, scrolling), and so does the HUD,
 	// whole, while a finger is on the screen or just lifted: its buttons, quick slots and map read the tap as they draw
 	bool hudOnly = loaded && session->screen == SCR_NONE && session->messages.empty() && !session->wantName;
-	if (!hudOnly || g_mainFrames % 3 == 0 || ui.touching || ui.tapped)
+	// (on the Vita's one screen the HUD is drawn with the world's frame above: Session::drawPlayHud)
+	if ((kOneScreen && hudOnly) || displayWide)
+		;
+	else if (!hudOnly || g_mainFrames % 3 == 0 || ui.touching || ui.tapped)
 	{
 		extern int g_uiDraws, g_hudPieces;
 		g_uiDraws = 0;
@@ -891,12 +862,12 @@ bool Engine::frame()
 	g_lastTris = g_frameTris;
 	// (and the CPU's time for it, update and drawing commands: on the PC build what a test scales to the console's)
 	extern float g_lastCpuMs;
-	g_lastCpuMs = (float)(svcGetSystemTick() - now) * 1000.0f / SYSCLOCK_ARM11;
+	g_lastCpuMs = (float)(sysTick() - now) * 1000.0f / kSysTickHz;
 	if (g_testThrottleFps > 0)
 	{
-		float left = 1000.0f / g_testThrottleFps - (float)(svcGetSystemTick() - now) * 1000.0f / SYSCLOCK_ARM11;
+		float left = 1000.0f / g_testThrottleFps - (float)(sysTick() - now) * 1000.0f / kSysTickHz;
 		if (left > 0.0f)
-			svcSleepThread((s64)(left * 1e6f));
+			sysSleepNs((s64)(left * 1e6f));
 	}
 	secDraws += g_frameDraws;
 	secTris += g_frameTris;
@@ -914,16 +885,52 @@ bool Engine::frame()
 	if (loaded)
 	{
 		session->noteRenderCost(C3D_GetProcessingTime(), C3D_GetDrawingTime(), stereoOn, eyeCmd);
-		float updateMs = (float)(workEnd - now) * 1000.0f / SYSCLOCK_ARM11;
+		float updateMs = (float)(workEnd - now) * 1000.0f / kSysTickHz;
 		// (not while a script runs: its steps would change the view by chance; GPUMODEL:on is a test of just that)
 		if ((poseIndex >= autocam.size() && inputIndex >= autoinput.size()) || g_testGpuModel)
 			session->adaptView(fmaxf(updateMs + C3D_GetProcessingTime(), C3D_GetDrawingTime()));
 	}
 
+	// A slow frame says which of its parts took the time (one line a second, and another for one twice as slow)
+	if (kOneScreen && loaded)
+	{
+		static const char* const kParts[PROF_COUNT] = { "world", "player", "stream", "ai", "scripts", "other", "detect", "fx",
+			"greet", "sound", "tail", "screens", "controls", "scene", "aim", "viewmodel", "gravity", "effects" };
+		static const char* const kDraws[DRAWP_COUNT] = { "wait", "sky", "cull", "opaque", "distant", "layers", "blend", "extras",
+			"hud", "bottom", "map" };
+		static float partsWere[PROF_COUNT], drawsWere[DRAWP_COUNT];
+		static u64 told = 0, frameWas = 0;
+		static float toldMs = 0.0f;
+		const float total = (float)(sysTick() - now) * 1000.0f / kSysTickHz, between = (float)(now - frameWas) * 1000.0f / kSysTickHz;
+		if (total > 24.0f && (sysTimeMs() - told > 1000 || total > 2.0f * toldMs))
+		{
+			told = sysTimeMs();
+			toldMs = total;
+			std::string line;
+			char part[48];
+			for (int i = 0; i < PROF_COUNT + DRAWP_COUNT; i++)
+			{
+				const bool draw = i >= PROF_COUNT;
+				const int k = draw ? i - PROF_COUNT : i;
+				const float ms = draw ? g_profDraw[k] - drawsWere[k] : g_profParts[k] - partsWere[k];
+				if (ms < 1.5f)
+					continue;
+				snprintf(part, sizeof(part), " %s%s %.1f", draw ? "draw " : "", draw ? kDraws[k] : kParts[k], ms);
+				line += part;
+			}
+			logf("slow frame: %.1f ms (update %.1f, %.1f since the last began, memory back %.1f):%s", total,
+				(float)(workEnd - now) * 1000.0f / kSysTickHz, between, retireMs, line.c_str());
+		}
+		frameWas = now;
+		memcpy(partsWere, g_profParts, sizeof(partsWere));
+		memcpy(drawsWere, g_profDraw, sizeof(drawsWere));
+	}
+
 	frames++;
-	float statSecs = (float)(now - statTick) / SYSCLOCK_ARM11;
+	float statSecs = (float)(now - statTick) / kSysTickHz;
 	if (statSecs >= 1.0f)
 	{
+		const u64 statsFrom = sysTick();
 		session->fps = frames / statSecs;
 		session->cpuMs = C3D_GetProcessingTime();
 		session->gpuMs = C3D_GetDrawingTime();
@@ -963,8 +970,14 @@ bool Engine::frame()
 			c = 0;
 		uiPeakTop = uiPeakBottom = 0;
 		extern int g_skippedDraws;
+		// (mallinfo walks every block of the heap: some 10 ms of the Vita's 36 MB, a dropped frame each second. In play
+		// its heap is measured once a minute; a scripted run, and the PC, every second)
+		static int heapAge = 0;
+		const bool walkHeap = !kOneScreen || session->autotest || heapAge == 59;
+		heapAge = (heapAge + 1) % 60;
+		const int heapUsedKb = (int)(heapUsedLately() / 1024);
 		logf("fps %.1f cpu %.2fms gpu %.2fms linearFree %luKB heapUsed %dKB gpu commands peak %d%%%s",
-			session->fps, session->cpuMs, session->gpuMs, linearSpaceFree() / 1024, mallinfo().uordblks / 1024,
+			session->fps, session->cpuMs, session->gpuMs, gpuMemAvail() / 1024, heapUsedKb,
 			(int)(cmdPeak * 100.0f), g_skippedDraws ? " (buffer full: draws skipped)" : "");
 		cmdPeak = 0.0f;
 		g_skippedDraws = 0;
@@ -972,9 +985,10 @@ bool Engine::frame()
 		// Never probed while a cell loads in the background: the probe briefly holds the biggest free
 		// block (real allocations), and the streaming thread's own allocation then fails for nothing —
 		// a spurious out-of-memory that purged far cells and churned the heap it was watching
-		heapNote(heapInUse());          // (the arenas' spare room counted free, as the room checks count it)
+		if (walkHeap)
+			heapNote(heapInUse());      // (the arenas' spare room counted free, as the room checks count it)
 		static int heapSecs = 0;
-		if (++heapSecs >= 5 && !session->w.streamJob)
+		if (walkHeap && ++heapSecs >= 5 && !session->w.streamJob)
 		{
 			heapSecs = 0;
 			logf("heap: %dKB used, %uKB peak, %uKB in the biggest free block, %dKB in holes, %d objects in memory (%d slots)",
@@ -985,6 +999,7 @@ bool Engine::frame()
 		uiArtIdle();                      // pictures not shown for a while give their memory back
 		frames = 0;
 		statTick = now;
+		logf("stats: %.1f ms to gather and log", (float)(sysTick() - statsFrom) * 1000.0f / kSysTickHz);
 	}
 	return true;
 }
@@ -996,9 +1011,9 @@ void Engine::shutdown()
 	logf("exit");
 	char exitTimes[256] = "";
 	const char* stepName = nullptr;
-	u64 exitStart = osGetTime(), stepStart = exitStart;
+	u64 exitStart = sysTimeMs(), stepStart = exitStart;
 	auto exitStep = [&](const char* mark) {
-		u64 now = osGetTime();
+		u64 now = sysTimeMs();
 		size_t used = strlen(exitTimes);
 		if (stepName)
 			snprintf(exitTimes + used, sizeof(exitTimes) - used, "%s%s %llu", used ? ", " : "", stepName + 6, now - stepStart);
@@ -1016,7 +1031,7 @@ void Engine::shutdown()
 	session->shutdown();
 	exitStep("exit: session delete");
 	delete session;
-	// (the distant land outlives a session; its file, open on romfs, has to close before romfs goes: userAppExit)
+	// (the distant land outlives a session)
 	exitStep("exit: distant land");
 	distantFree();
 	exitStep("exit: gamma");
@@ -1031,14 +1046,9 @@ void Engine::shutdown()
 	C2D_Fini();
 	exitStep("exit: citro3d");
 	C3D_Fini();
-	// (romfs: unmounted in userAppExit, once newlib's exit has closed whatever is still open on it)
-	exitStep("exit: irrst");
-	irrstExit();
-	exitStep("exit: gfx");
-	gfxExit();
 	exitStep("exit: process");
-	logf("exit: shut down in %llu ms (ms a step: %s)", osGetTime() - exitStart, exitTimes);
-	logExit();
+	logf("exit: shut down in %llu ms (ms a step: %s)", sysTimeMs() - exitStart, exitTimes);
+	platformDown();
 }
 
 int appMain()

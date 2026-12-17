@@ -30,7 +30,6 @@ import sys
 import time
 from pathlib import Path
 
-import miniaudio
 import numpy as np
 
 import build_game
@@ -42,7 +41,7 @@ from distant import build_distant
 from creature import resolve_leveled
 from firstperson import FirstPerson
 from particles import build_pieces
-from mwfiles import CODEC, DATA_FILES, Archives, bloodmoon, cell_refs, game_path, load_db, load_order, read_game, safe_name, text
+from mwfiles import CODEC, DATA_FILES, Archives, bloodmoon, cell_refs, game_path, load_db, load_order, read_game, safe_name, text, tribunal
 from npcstats import EQ_LEFT, npc_stats, worn_items
 from npclooks import looks_entry
 from terrain import CELL_SIZE
@@ -50,8 +49,8 @@ from terrain import Terrain
 from worldmap import build_map, town_labels
 from uiassets import build_ui
 from artassets import build_art
-from movies import build_movies
 from textures import OUT, TextureSet, migrate_flat, shard_dir
+import vita
 
 START_CELL = "Imperial Prison Ship"          # a new game wakes up here (script CharGen: PositionCell)
 START_SPAWN = ((61.0, -135.0, 24.0), 340.0)  # CharGen's PositionCell 61, -135, 24, 340 (degrees)
@@ -75,7 +74,8 @@ SPLIT_SECTIONS = ["actors", "objects", "scripts", "dialogue", "journal", "gmst",
                   "birthsigns", "spells", "voices", "ref_cells", "ui", "firstperson", "factions"]
 ROOT = Path(__file__).resolve().parents[2]
 PART_BYTES = 400 * 1024                   # game_<section>_<k>.json parts of big sections
-LINEAR_BUDGET_MB = 24                     # of the 32 MB linear heap, leaving room for frame buffers and audio
+# of the 3DS's 32 MB linear heap, leaving room for frame buffers and audio; the Vita's GPU pool is 128 MB
+LINEAR_BUDGET_MB = 96 if vita.VITA else 24
 
 # Morrowind.ini [Weather Clear] defaults, used when the ini is missing a value
 WEATHER_DEFAULTS = {"Sky Day Color": "095,135,203", "Fog Day Color": "206,227,255",
@@ -116,6 +116,7 @@ def convert_sound(arch, path, out_dir, rate=RATE, shard=False, envelope=True):
     head = out.open("rb").read(12) if out.exists() else b""
     if head[:4] != b"SND3" or struct.unpack_from("<I", head, 4)[0] != rate:
         print(f"  decoding {src}", flush=True)       # the last one printed names the file a hard crash died on
+        import miniaudio            # (the 3DS's sounds only: the Vita plays Data Files' own)
         try:
             dec = miniaudio.decode(arch.read(src), output_format=miniaudio.SampleFormat.SIGNED16,
                                    nchannels=1, sample_rate=rate)
@@ -127,6 +128,41 @@ def convert_sound(arch, path, out_dir, rate=RATE, shard=False, envelope=True):
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(dspadpcm.snd3(samples, rate, envelope))
     return out.name
+
+
+def vita_sound(arch, path):
+    """The Data Files path (vita.key) of the sound the game would play for path: the .wav, or the .mp3 Morrowind plays
+    when the .wav isn't there. None when neither is."""
+    for cand in (path, re.sub(r"\.wav$", ".mp3", path, flags=re.I)):
+        if arch.exists(cand):
+            return vita.key(cand)
+    return None
+
+
+def vita_sounds(arch, game, voices):
+    """The Vita plays Morrowind's own sounds from Data Files (source/mwsound/decoder.cpp): each record names its file
+    there, and nothing is converted. Its music lists are Data Files' Music/Explore and Music/Battle themselves."""
+    missing = []
+    for sid, s in game["sounds"].items():
+        s["file"] = vita_sound(arch, "Sound\\" + s["file"])
+        if s["file"] is None:
+            missing.append(sid)
+    game["sounds"] = {k: v for k, v in game["sounds"].items() if v["file"]}
+    game["voices"] = {}
+    for v in voices:
+        found = vita_sound(arch, "Sound\\" + v)
+        if found:
+            game["voices"][v.lower().replace("/", "\\")] = found
+        else:
+            missing.append(v)
+    game["music"] = [k for k in (vita_sound(arch, m) for m in MUSIC) if k]
+    game["music_battle"] = [k for k in (vita_sound(arch, m) for m in MUSIC_BATTLE) if k]
+    game["music_title"] = vita_sound(arch, "Music/Special/morrowind title.mp3") or ""
+    print(f"sounds: {len(game['sounds'])} effects, {len(game['voices'])} voice lines, read on the Vita from Data Files",
+          flush=True)
+    if missing:
+        print(f"  {len(missing)} sounds not found in your Morrowind install (harmless, those play silent): "
+              f"{missing[:8]}{' ...' if len(missing) > 8 else ''}")
 
 
 def ref_owners(cell, leveled=()):
@@ -432,7 +468,17 @@ _W = {}
 
 
 def _free_mb():
-    """Free physical memory in MB (Windows and Linux; None elsewhere)."""
+    """Free physical memory in MB (Windows, macOS and Linux; None elsewhere)."""
+    if sys.platform == "darwin":
+        try:
+            import subprocess
+            said = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
+            page = int(re.search(r"page size of (\d+)", said)[1])
+            # (what it calls inactive, speculative and purgeable is given up as soon as something asks)
+            pages = sum(int(re.search(rf"Pages {k}:\s+(\d+)", said)[1]) for k in ("free", "inactive", "speculative", "purgeable"))
+            return pages * page // (1024 * 1024)
+        except Exception:
+            return None
     if os.name != "nt":
         try:
             for line in Path("/proc/meminfo").read_text().splitlines():
@@ -468,7 +514,7 @@ KEEP_FREE_MB = 4000
 
 def default_jobs():
     """As many workers as the threads allow (two left over), and the free memory: WORKER_MB each."""
-    env = os.environ.get("MW3DS_CONVERT_JOBS")
+    env = os.environ.get("VITAWIND_CONVERT_JOBS")
     if env:
         return max(1, int(env))
     n = max(1, (os.cpu_count() or 2) - 2)
@@ -549,16 +595,16 @@ def main():
     ap.add_argument("--jobs", type=int, default=0,
                     help="processes converting cells (0: by threads and free memory; 1: one, as before)")
     ap.add_argument("--tribunal", action="store_true",
-                    help="the Tribunal add-on: Tribunal.esm after Morrowind.esm (or MW3DS_TRIBUNAL=1)")
+                    help="the Tribunal add-on: Tribunal.esm after Morrowind.esm (or VITAWIND_TRIBUNAL=1)")
     ap.add_argument("--bloodmoon", action="store_true",
-                    help="the Bloodmoon add-on: Bloodmoon.esm after Morrowind.esm and Tribunal.esm (or MW3DS_BLOODMOON=1)")
+                    help="the Bloodmoon add-on: Bloodmoon.esm after Morrowind.esm and Tribunal.esm (or VITAWIND_BLOODMOON=1)")
     ap.add_argument("--world", action="store_true",
-                    help="the whole island: every interior, all land walkable (with MW3DS_OUT=out/world to try it)")
+                    help="the whole island: every interior, all land walkable (with VITAWIND_OUT=out/world to try it)")
     args = ap.parse_args()
     if args.tribunal:
-        os.environ["MW3DS_TRIBUNAL"] = "1"         # (the cell processes inherit it)
+        os.environ["VITAWIND_TRIBUNAL"] = "1"         # (the cell processes inherit it)
     if args.bloodmoon:
-        os.environ["MW3DS_BLOODMOON"] = "1"
+        os.environ["VITAWIND_BLOODMOON"] = "1"
 
     t0 = time.time()
     db = load_db()
@@ -883,7 +929,7 @@ def main():
             if dc and r.get("dest") and dc.lower() not in entries and r["id"].lower() != "prisonmarker":
                 d = r["dest"]
                 entries[dc.lower()] = f"{dc.lower()}	{d[0]:.0f} {d[1]:.0f} {d[2]:.0f} {d[5]:.3f}"
-    (OUT / "cell_entries.txt").write_text("\n".join(entries.values()) + "\n", encoding="utf-8")
+    (OUT / "cell_entries.txt").write_bytes(("\n".join(entries.values()) + "\n").encode("utf-8"))
     print(f"  cell entries (tests): {len(entries)}")
     # Each actor's mesh library and skeleton: an NPC moved to another cell (PositionCell) is drawn from them
     # NPCs also carry what their library has on: head and hair (body part ids) and the worn items, so one whose clothes
@@ -979,8 +1025,14 @@ def main():
     # (and spreads them from this level by this much before shading the sea: mwrender/water.cpp)
     game["water_black"] = game["art"].get("water", {}).get("black", [])
     game["water_gain"] = game["art"].get("water", {}).get("gain", 0.0)
-    game["movies"] = {k: {"file": v["file"], "sound": v["sound"]}
-                      for k, v in build_movies(DATA_FILES.parent if DATA_FILES.suffix else DATA_FILES).items()}
+    if vita.VITA:
+        # (MP4s beside the data, which the Vita's own decoder plays: the game looks for them by name)
+        game["movies"] = {}
+        print(f"  movies: {vita.movies(DATA_FILES.parent if DATA_FILES.suffix else DATA_FILES, OUT)}")
+    else:
+        from movies import build_movies
+        game["movies"] = {k: {"file": v["file"], "sound": v["sound"]}
+                          for k, v in build_movies(DATA_FILES.parent if DATA_FILES.suffix else DATA_FILES).items()}
     print(f"  art: {len(game['art']['splash'])} loading screens, {len(game['art']['levelup'])} level-up, "
           f"{len(game['art']['bookart'])} book pictures")
     print(" ", report)
@@ -994,8 +1046,12 @@ def main():
         for e in tstats["broken"]:
             print("  texture not written:", e)
         sys.exit(f"textures: {len(tstats['broken'])} could not be written (disk full? tex3ds failing?): convert again")
-    print(f"textures: {tstats['count']} ({tstats['encoded']} encoded this run), {tstats['bytes'] // 1024} KB "
-          f"in memory at screen-sized resolution vs {tstats['full_bytes'] // 1024} KB at a flat {args.max_tex} cap")
+    if vita.VITA:
+        print(f"textures: {tstats['count']} used, {tstats['bytes'] // 1024} KB at full size; {tstats['encoded']} written "
+              f"to files/ this run (mods', mip levels added, the converter's own)")
+    else:
+        print(f"textures: {tstats['count']} ({tstats['encoded']} encoded this run), {tstats['bytes'] // 1024} KB "
+              f"in memory at screen-sized resolution vs {tstats['full_bytes'] // 1024} KB at a flat {args.max_tex} cap")
     # What the 3DS linear heap holds: one interior, or the 3 x 3 exterior cells around the player
     # (textures shared between them)
     def footprint(cs):
@@ -1029,41 +1085,44 @@ def main():
           f"= {mb:.1f} MB linear{flag}")
 
     # Sounds
-    # (sharded in 64 folders: see textures.shard_dir)
     sdir = OUT / "snd"
-    migrate_flat(OUT / "sound", sdir, "*.snd")
-    if args.force and sdir.exists():
-        for p in sdir.rglob("*.snd"):
+    if vita.VITA:
+        vita_sounds(arch, game, voices)
+    else:
+        # (sharded in 64 folders: see textures.shard_dir)
+        migrate_flat(OUT / "sound", sdir, "*.snd")
+        if args.force and sdir.exists():
+            for p in sdir.rglob("*.snd"):
+                p.unlink()
+        missing = []
+        for sid, s in game["sounds"].items():
+            name = convert_sound(arch, "Sound\\" + s["file"], sdir, shard=True)
+            s["file"] = name
+            if name is None:
+                missing.append(sid)
+        game["sounds"] = {k: v for k, v in game["sounds"].items() if v["file"]}
+        game["voices"] = {}
+        print(f"sounds: {len(game['sounds'])} effects, {len(voices)} voice lines (new ones are decoded from MP3)", flush=True)
+        for vi, v in enumerate(voices):
+            if vi and vi % 100 == 0:
+                print(f"  voices {vi}/{len(voices)}", flush=True)
+            name = convert_sound(arch, "Sound\\" + v, sdir, VOICE_RATE, shard=True)
+            if name:
+                game["voices"][v.lower().replace("/", "\\")] = name
+            else:
+                missing.append(v)
+        game["music"] = [n for n in (convert_sound(arch, m, OUT / "music", envelope=False) for m in MUSIC) if n]
+        game["music_battle"] = [n for n in (convert_sound(arch, m, OUT / "music", envelope=False) for m in MUSIC_BATTLE) if n]
+        # The title screen's (OpenMW's titleMusic), at a fixed name: music/music_special_morrowind_title.snd
+        game["music_title"] = convert_sound(arch, "Music/Special/morrowind title.mp3", OUT / "music", envelope=False) or ""
+        if missing:
+            print(f"  {len(missing)} sounds not found in your Morrowind install (harmless, those play silent): "
+                  f"{missing[:8]}{' ...' if len(missing) > 8 else ''}")
+        # Sounds a previous level used but this one doesn't
+        used = set(game["voices"].values()) | {s["file"] for s in game["sounds"].values()}
+        stale = [p for p in sdir.rglob("*.snd") if p.name not in used]
+        for p in stale:
             p.unlink()
-    missing = []
-    for sid, s in game["sounds"].items():
-        name = convert_sound(arch, "Sound\\" + s["file"], sdir, shard=True)
-        s["file"] = name
-        if name is None:
-            missing.append(sid)
-    game["sounds"] = {k: v for k, v in game["sounds"].items() if v["file"]}
-    game["voices"] = {}
-    print(f"sounds: {len(game['sounds'])} effects, {len(voices)} voice lines (new ones are decoded from MP3)", flush=True)
-    for vi, v in enumerate(voices):
-        if vi and vi % 100 == 0:
-            print(f"  voices {vi}/{len(voices)}", flush=True)
-        name = convert_sound(arch, "Sound\\" + v, sdir, VOICE_RATE, shard=True)
-        if name:
-            game["voices"][v.lower().replace("/", "\\")] = name
-        else:
-            missing.append(v)
-    game["music"] = [n for n in (convert_sound(arch, m, OUT / "music", envelope=False) for m in MUSIC) if n]
-    game["music_battle"] = [n for n in (convert_sound(arch, m, OUT / "music", envelope=False) for m in MUSIC_BATTLE) if n]
-    # The title screen's (OpenMW's titleMusic), at a fixed name: music/music_special_morrowind_title.snd
-    game["music_title"] = convert_sound(arch, "Music/Special/morrowind title.mp3", OUT / "music", envelope=False) or ""
-    if missing:
-        print(f"  {len(missing)} sounds not found in your Morrowind install (harmless, those play silent): "
-              f"{missing[:8]}{' ...' if len(missing) > 8 else ''}")
-    # Sounds a previous level used but this one doesn't
-    used = set(game["voices"].values()) | {s["file"] for s in game["sounds"].values()}
-    stale = [p for p in sdir.rglob("*.snd") if p.name not in used]
-    for p in stale:
-        p.unlink()
 
     # The big sections go in files of their own: the 3DS parses one at a time (a whole parsed
     # game.json doesn't fit its heap)
@@ -1126,6 +1185,15 @@ def main():
         for name, err in failed:
             print(f"  {name}: {err}")
     shard_cells()
+    if vita.VITA:
+        # (what the game needs to read the saves of the OpenMW port: without it everything else works)
+        import refnums
+        try:
+            refnums.write(OUT)
+        except Exception as e:
+            print(f"  refnums.bin wasn't made ({e}): OpenMW's saves won't load. tools/convert/refnums.py makes it alone")
+        import manifest
+        manifest.write(OUT, [n for n, on in (("Tribunal", tribunal()), ("Bloodmoon", bloodmoon())) if on])
 
 
 def unshard_cells():

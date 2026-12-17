@@ -1,5 +1,8 @@
 // The player's body seen from outside: see mwrender/npcanimation.hpp.
+#include "platform/memstat.hpp"
+#include "platform/sys.hpp"
 #include "mwrender/npcanimation.hpp"
+#include "platform/gpumem.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -64,7 +67,7 @@ void PlayerBody::rebuildWolf(World& w)
 	logf("playerbody: the werewolf, %d meshes on skeleton %d", (int)set.actors[0].meshes.size(), skel);
 }
 
-void PlayerBody::rebuild(World& w, bool weaponOut)
+void PlayerBody::rebuild(World& w, bool weaponOut, bool ahead)
 {
 	if (w.stats.werewolf)
 	{
@@ -215,6 +218,17 @@ void PlayerBody::rebuild(World& w, bool weaponOut)
 		key += part[s] + (glow[s] ? "*|" : "|");
 	if (key == builtFor)
 		return;
+	const Skeleton& sk = g_sharedSkeletons[skel];
+	// (what it doesn't have yet is read on a thread, the old clothes kept on until then: half a second for a shirt)
+	if (!builtFor.empty() || ahead)
+	{
+		std::vector<std::string> need;
+		for (const std::string& p : part)
+			if (!p.empty() && !pieces.count(p) && std::find(need.begin(), need.end(), p) == need.end())
+				need.push_back(p);
+		if (!need.empty() && !piecesReady(w, sk, skel, need))
+			return;
+	}
 	builtFor = key;
 	Actor& a = set.actors[0];
 	a.meshes.clear();
@@ -234,13 +248,14 @@ void PlayerBody::rebuild(World& w, bool weaponOut)
 		fpFreePiece(w, it->second);
 		it = pieces.erase(it);
 	}
-	const Skeleton& sk = g_sharedSkeletons[skel];
 	for (int s = 0; s < kSlotCount; s++)
 	{
 		if (part[s].empty())
 			continue;
 		auto pit = pieces.find(part[s]);
-		FpPiece* p = pit != pieces.end() ? pit->second : fpLoadPiece(w, sk, part[s]);
+		FpPiece* p = pit != pieces.end() ? pit->second : pieceTake(skel, part[s]);
+		if (!p)
+			p = fpLoadPiece(w, sk, part[s]);
 		if (!p)
 			continue;
 		if (pit == pieces.end())
@@ -471,12 +486,135 @@ void PlayerBody::free(World& w)
 	ready = false;
 }
 
+// ---- pieces read ahead on a thread. Someone whose clothes aren't their record's (robbed, given some, a save's) puts on a
+// dozen pieces, each a file and its pictures: read in the update they were wanted, the game stood still for a second
+
+struct PieceJob
+{
+	World* w;
+	int skeleton;
+	Skeleton bones;                       // (the skeleton's bones alone: their places by name are all a piece asks of it)
+	std::vector<std::string> names;
+	std::vector<FpPiece*> got;
+	SysThread* thread = nullptr;
+	volatile bool done = false;
+};
+struct PieceReady { int skeleton; std::string name; FpPiece* piece; u64 at; };
+static PieceJob* s_pieceJob = nullptr;
+static std::vector<PieceReady> s_piecesReady;
+
+static void pieceWorker(void* arg)
+{
+	PieceJob* j = (PieceJob*)arg;
+	crashHandlerInstall(1);
+	for (auto& n : j->names)
+		j->got.push_back(g_streamCancel ? nullptr : fpLoadPiece(*j->w, j->bones, n));
+	__sync_synchronize();
+	j->done = true;
+}
+
+// Takes in what a finished (or, with wait, the running) job read; lets go of what nobody has asked for in ten seconds
+static void piecesCollect(World& w, bool wait)
+{
+	const u64 now = sysTimeMs();
+	if (PieceJob* j = s_pieceJob)
+		if (wait || j->done)
+		{
+			while (!sysThreadJoin(j->thread, 100000000LL))
+				if (g_memoryLow && w.memoryLowHook)
+					w.memoryLowHook(false);
+			sysThreadFree(j->thread);
+			s_pieceJob = nullptr;
+			for (size_t i = 0; i < j->got.size(); i++)
+				s_piecesReady.push_back({ j->skeleton, j->names[i], j->got[i], now });
+			delete j;
+		}
+	for (size_t i = 0; i < s_piecesReady.size();)
+		if (now - s_piecesReady[i].at > 10000)
+		{
+			if (s_piecesReady[i].piece)
+				fpFreePiece(w, s_piecesReady[i].piece);
+			s_piecesReady.erase(s_piecesReady.begin() + i);
+		}
+		else
+			i++;
+}
+
+void npcPiecesStop(World& w)
+{
+	piecesCollect(w, true);
+	for (auto& r : s_piecesReady)
+		if (r.piece)
+			fpFreePiece(w, r.piece);
+	s_piecesReady.clear();
+}
+
+bool npcPiecesBusy() { return s_pieceJob || !s_piecesReady.empty(); }
+
+// Whether all of these are read; those that aren't are asked for. True as well where there are no threads (the PC's tests):
+// they are read as they are taken
+bool piecesReady(World& w, const Skeleton& sk, int skeleton, const std::vector<std::string>& names)
+{
+	piecesCollect(w, false);
+	std::vector<std::string> missing;
+	std::vector<bool> used(s_piecesReady.size(), false);
+	for (auto& n : names)
+	{
+		size_t i = 0;
+		while (i < s_piecesReady.size() && (used[i] || s_piecesReady[i].skeleton != skeleton || s_piecesReady[i].name != n))
+			i++;
+		if (i < s_piecesReady.size())
+			used[i] = true;
+		else
+			missing.push_back(n);
+	}
+	if (missing.empty())
+		return true;
+	if (s_pieceJob)
+		return false;                     // (one lot at a time)
+	PieceJob* j = new PieceJob();
+	j->w = &w;
+	j->skeleton = skeleton;
+	j->bones.bones = sk.bones;
+	j->names = missing;
+	j->thread = sysThreadCreate(pieceWorker, j, 64 * 1024, 1, CORE_STREAM, "mw-dress");
+	if (!j->thread)
+	{
+		delete j;
+		return true;
+	}
+	s_pieceJob = j;
+	return false;
+}
+
+FpPiece* pieceTake(int skeleton, const std::string& name)
+{
+	for (size_t i = 0; i < s_piecesReady.size(); i++)
+		if (s_piecesReady[i].skeleton == skeleton && s_piecesReady[i].name == name)
+		{
+			FpPiece* p = s_piecesReady[i].piece;
+			s_piecesReady.erase(s_piecesReady.begin() + i);
+			return p;
+		}
+	return nullptr;
+}
+
 // A third-person piece's meshes read for one actor alone (a skin re-posed on the CPU writes its own vertices), their
 // textures joined to the cell's list. False when it won't load
-static bool takePiece(World& w, LoadedCell& l, const Skeleton& sk, const std::string& name, u32 glow, bool shield,
+static bool takePiece(World& w, LoadedCell& l, const Skeleton& sk, int skeleton, const std::string& name, u32 glow, bool shield,
 	std::vector<ActorMesh>& out)
 {
-	FpPiece* p = fpLoadPiece(w, sk, name);
+	FpPiece* p = nullptr;
+	bool ready = false;
+	for (size_t i = 0; i < s_piecesReady.size() && !ready; i++)
+		if (s_piecesReady[i].skeleton == skeleton && s_piecesReady[i].name == name)
+		{
+			p = s_piecesReady[i].piece;
+			s_piecesReady.erase(s_piecesReady.begin() + i);
+			ready = true;
+		}
+	if (!ready)
+		p = fpLoadPiece(w, sk, name);
 	if (!p)
 		return false;
 	for (auto& m : p->meshes)
@@ -514,7 +652,7 @@ static void freeMesh(ActorMesh& m)
 		lockedLinearFree(v);
 }
 
-bool npcDress(World& w, LoadedCell& l, Actor& a, const ActorDef& d, const std::vector<std::string>& items)
+bool npcDress(World& w, LoadedCell& l, Actor& a, const ActorDef& d, const std::vector<std::string>& items, bool* later)
 {
 	const ThirdPersonDef& t = w.game.firstPerson.third;
 	std::string race = lower(d.race.str());
@@ -577,11 +715,20 @@ bool npcDress(World& w, LoadedCell& l, Actor& a, const ActorDef& d, const std::v
 		}
 	// The pieces, read for this actor alone. Its shield is npcGear's: what it holds stays as it is
 	const Skeleton& sk = actorSkeleton(l.actors, a.skeleton);
+	if (later)
+	{
+		std::vector<std::string> names;
+		for (int s = 0; s < kSlotCount; s++)
+			if (!part[s].empty() && s != SLOT_SHIELD)
+				names.push_back(part[s]);
+		if ((*later = !piecesReady(w, sk, a.skeleton, names)))
+			return true;
+	}
 	std::vector<ActorMesh> made;
 	bool ok = true;
 	for (int s = 0; s < kSlotCount && ok; s++)
 		if (!part[s].empty() && s != SLOT_SHIELD)
-			ok = takePiece(w, l, sk, part[s], glow[s], false, made);
+			ok = takePiece(w, l, sk, a.skeleton, part[s], glow[s], false, made);
 	if (!ok)
 	{
 		for (auto& m : made)
@@ -721,6 +868,26 @@ void npcGear(World& w, LoadedCell& l, Actor& a, const Ref& r)
 	if (!weapon && !shield)
 		return;
 	const Skeleton& sk = actorSkeleton(l.actors, a.skeleton);
+	// (read on a thread first: what it holds changes a moment later, Session::updateDress asks again)
+	std::vector<std::string> names;
+	if (weapon && !r.weapon.empty())
+	{
+		auto fit = w.game.firstPerson.items.find(w.game.modelId(r.weapon.str()));
+		if (fit != w.game.firstPerson.items.end() && fit->second.slots.count(SLOT_WEAPON))
+			names.push_back(fit->second.slots.at(SLOT_WEAPON).first.str());
+	}
+	if (shield && !r.shield.empty())
+	{
+		auto fit = w.game.firstPerson.third.items.find(w.game.modelId(r.shield.str()));
+		if (fit != w.game.firstPerson.third.items.end())
+		{
+			auto sit = fit->second.find(SLOT_SHIELD);
+			if (sit != fit->second.end())
+				names.push_back((d.female && !sit->second.second.empty() ? sit->second.second : sit->second.first).str());
+		}
+	}
+	if (!names.empty() && !piecesReady(w, sk, a.skeleton, names))
+		return;
 	std::vector<ActorMesh> made;
 	if (weapon && !r.weapon.empty())
 	{
@@ -728,7 +895,7 @@ void npcGear(World& w, LoadedCell& l, Actor& a, const Ref& r)
 		if (fit != w.game.firstPerson.items.end() && fit->second.slots.count(SLOT_WEAPON))
 		{
 			size_t first = made.size();
-			if (takePiece(w, l, sk, fit->second.slots.at(SLOT_WEAPON).first.str(), w.game.enchantGlow(r.weapon.str()), false, made))
+			if (takePiece(w, l, sk, a.skeleton, fit->second.slots.at(SLOT_WEAPON).first.str(), w.game.enchantGlow(r.weapon.str()), false, made))
 				for (size_t k = first; k < made.size(); k++)
 					made[k].flags |= ACTOR_MESH_WEAPON;
 		}
@@ -740,7 +907,7 @@ void npcGear(World& w, LoadedCell& l, Actor& a, const Ref& r)
 		{
 			auto sit = fit->second.find(SLOT_SHIELD);
 			if (sit != fit->second.end())
-				takePiece(w, l, sk, (d.female && !sit->second.second.empty() ? sit->second.second : sit->second.first).str(),
+				takePiece(w, l, sk, a.skeleton, (d.female && !sit->second.second.empty() ? sit->second.second : sit->second.first).str(),
 					w.game.enchantGlow(r.shield.str()), true, made);
 		}
 	}
@@ -756,7 +923,7 @@ void npcGear(World& w, LoadedCell& l, Actor& a, const Ref& r)
 					c[k] = v > 255 ? 255 : (u8)v;
 				}
 			}
-			GSPGPU_FlushDataCache(m.verts, m.numVerts * 24);
+			gpuMemFlush(m.verts, m.numVerts * 24);
 		}
 	// What it held goes (a torch is the other hand's, hand 1). A creature's library hangs its shield on its Shield Bone
 	// unmarked (creature.py): its rigid meshes there
@@ -796,7 +963,7 @@ void Session::updateDress(float dt)
 {
 	if ((dressTimer -= dt) > 0.0f)
 		return;
-	dressTimer = 0.5f;
+	dressTimer = npcPiecesBusy() ? 0.1f : 0.5f;       // (soon again while someone's things are being read)
 	for (LoadedCell* l : w.loaded)
 		for (Actor& a : l->actors.actors)
 		{
@@ -820,6 +987,8 @@ void Session::updateDress(float dt)
 				a.wornMask = mask;               // (as its library has it)
 			if (mask == a.wornMask && given == a.wornGivenSeen)
 				continue;
+			const u32 maskWas = a.wornMask;
+			const char* const givenWas = a.wornGivenSeen;
 			a.wornMask = mask;
 			a.wornGivenSeen = given;
 			// (a shield a script gave it that beats its own goes on its arm: npcGear)
@@ -830,8 +999,11 @@ void Session::updateDress(float dt)
 						r.shield = lower(id);
 						npcGear(w, *l, a, r);
 					}
-			if (!npcDress(w, *l, a, d, left))
+			bool later = false;
+			if (!npcDress(w, *l, a, d, left, &later))
 				logf("npcdress: %s kept as it was (a piece wouldn't load)", d.id.c_str());
+			if (later)
+				a.wornMask = maskWas, a.wornGivenSeen = givenWas;     // (not yet: looked at again)
 		}
 }
 

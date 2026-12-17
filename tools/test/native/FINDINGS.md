@@ -74,7 +74,7 @@ The rule: find out whether it fails on both sides before changing anything.
    - Fails on both, the same way: a real failure in the game or a stale test. Go to step 3.
    - Fails only natively: a native bug (float, stub, heap, timing). Fix the harness, not the test.
    - Passes and fails across runs on the same side: it rolls dice. Add `SEED:<n>` or `ROLL:<n>` to the case.
-3. **Read the failing line** in `build\native\sd\3ds\mw3ds\log.txt` (for example `expect: FAIL vfxcount:ge:2 (got 1)`).
+3. **Read the failing line** in `build\native\sd\data\vitawind\log.txt` (for example `expect: FAIL vfxcount:ge:2 (got 1)`).
 4. **Probe with a throwaway case.** Copy the case up to the interesting step, then add many short steps that print
    the value, for example `0.1 0 0 0 0 EXPECT:vfxcount:ge:99`, and read the `got N` values over time. Vary one
    thing at a time (distance, wait). Native does this in about a minute. Delete the probe case afterwards.

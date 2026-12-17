@@ -1,21 +1,21 @@
 # Playing in another language
 
-MW3DS converts the game from your own Morrowind install. If your copy is a German, French, Polish, Russian or
+Vita-Wind converts the game from your own Morrowind install. If your copy is a German, French, Polish, Russian or
 other translated release, the converter can keep its language: names, dialogue, books, the journal and most menu
-words come from your game files, not from MW3DS.
+words come from your game files, not from Vita-Wind.
 
 ## What you need
 
 - Your translated Morrowind: its `Morrowind.esm` (and `Morrowind.bsa`) in `Data Files`, as the release installed them.
-- Its fonts, as the release installed them (in `Morrowind.bsa` or `Data Files\Fonts`). MW3DS draws text with your
+- Its fonts, as the release installed them (in `Morrowind.bsa` or `Data Files\Fonts`). Vita-Wind draws text with your
   game's own font, so the letters of your language come from it.
-- Only `Morrowind.esm` is used: Tribunal and Bloodmoon are not part of MW3DS.
+- Only `Morrowind.esm` is used: Tribunal and Bloodmoon are not part of Vita-Wind.
 
 ## Steps
 
 1. Find your language's code page in this table:
 
-   | `MW3DS_ENCODING` | Languages |
+   | `VITAWIND_ENCODING` | Languages |
    |---|---|
    | `win1252` (the default) | English, German, French, Italian, Spanish |
    | `win1250` | Polish, Czech, Hungarian |
@@ -26,7 +26,7 @@ words come from your game files, not from MW3DS.
 2. Put it in `.env`, for example for Russian:
 
    ```
-   MW3DS_ENCODING=win1251
+   VITAWIND_ENCODING=win1251
    ```
 
 3. Convert and build as usual (see [README.md](README.md)). Converting again after changing the setting is required:
@@ -40,7 +40,7 @@ words come from your game files, not from MW3DS.
 | Dialogue, books, notes, the journal | Messages for missing data ("... is not converted yet") |
 | Menu words Morrowind has its own strings for: Close, Back, Magic, Map, Stats, Journal, Bounty, Soul, Use, Equip, schools, ranges, months, skill groups ... | The test and log text (only developers see these) |
 
-Some releases ship extra files next to `Morrowind.esm`. MW3DS reads them when they are there, as OpenMW does:
+Some releases ship extra files next to `Morrowind.esm`. Vita-Wind reads them when they are there, as OpenMW does:
 
 | File | What it does |
 |---|---|
@@ -52,13 +52,13 @@ Topic links written as `@topic#` in the text (Polish releases use them) are show
 
 ## Plugins and yampt
 
-Mods (`.esp`) work in translated games too: list them in `MW3DS_PLUGINS` (see the README). An English mod that
+Mods (`.esp`) work in translated games too: list them in `VITAWIND_PLUGINS` (see the README). An English mod that
 names English cells or topics may not match a translated `Morrowind.esm`; translators use
 [yampt](https://github.com/raffll/yampt) to convert such mods, and a yampt patch plugin works like any other plugin.
 
 ## If something looks wrong
 
-- **Letters are boxes, question marks or the wrong letters:** `MW3DS_ENCODING` does not match your release.
+- **Letters are boxes, question marks or the wrong letters:** `VITAWIND_ENCODING` does not match your release.
   Set the right one and convert again.
 - **The game starts in the wrong place or character creation is missing:** your release may rename the start
   cells in a way the converter did not expect. Please open an issue and say which release you have.

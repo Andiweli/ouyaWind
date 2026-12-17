@@ -2,7 +2,7 @@
 
 // What the EXPECT files share
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -31,7 +31,7 @@ std::optional<bool> numberOfState(Session& s, const std::string& what, const std
 static inline float shotLuma(int n, int kind = 0)
 {
 	char path[64];
-	snprintf(path, sizeof(path), "sdmc:/3ds/mw3ds/shot_step_%02d.bmp", n);
+	snprintf(path, sizeof(path), "ux0:data/vitawind/shot_step_%02d.bmp", n);
 	float v = -1.0f;
 	if (FILE* f = fopen(path, "rb"))
 	{
@@ -70,7 +70,7 @@ static inline float shotLumaBox(int n, int x, int y, int bw, int bh)
 	if (x < 0 || y < 0 || bw <= 0 || bh <= 0 || x + bw > 320 || y + bh > 240)
 		return -1.0f;
 	char path[64];
-	snprintf(path, sizeof(path), "sdmc:/3ds/mw3ds/shot_step_%02d.bmp", n);
+	snprintf(path, sizeof(path), "ux0:data/vitawind/shot_step_%02d.bmp", n);
 	float v = -1.0f;
 	if (FILE* f = fopen(path, "rb"))
 	{
@@ -104,7 +104,7 @@ static inline float shotTopBox(int n, int x, int y, int bw, int bh, char c)
 	if (x < 0 || y < 0 || bw <= 0 || bh <= 0 || x + bw > 400 || y + bh > 240)
 		return -1.0f;
 	char path[64];
-	snprintf(path, sizeof(path), "sdmc:/3ds/mw3ds/shot_step_%02d.bmp", n);
+	snprintf(path, sizeof(path), "ux0:data/vitawind/shot_step_%02d.bmp", n);
 	float v = -1.0f;
 	if (FILE* f = fopen(path, "rb"))
 	{

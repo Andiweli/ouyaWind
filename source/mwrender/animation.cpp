@@ -1,4 +1,5 @@
 #include "mwrender/animation.hpp"
+#include "platform/gpumem.hpp"
 
 #include <sys/stat.h>
 #include <algorithm>
@@ -62,8 +63,8 @@ static bool readBatchBuffers(FILE* f, ActorMesh& m, ActorSet& set, const u8* tin
 			}
 		}
 	// Out of the CPU's data cache before the GPU reads them (rigid meshes are never re-written)
-	GSPGPU_FlushDataCache(m.verts, vbytes);
-	GSPGPU_FlushDataCache(m.indices, ibytes);
+	gpuMemFlush(m.verts, vbytes);
+	gpuMemFlush(m.indices, ibytes);
 	if (m.numIndices & 1)
 		fseek(f, 2, SEEK_CUR);
 	set.bytes += vbytes + ibytes;
@@ -188,14 +189,14 @@ bool skeletonsLoadInto(const char* path, std::vector<Skeleton>& out)
 
 static std::string s_skelDir;
 static std::vector<bool> s_skelLoaded;
-static LightLock s_skelLock;
+static SysLock s_skelLock;
 
 void skeletonEnsure(int i)
 {
 	if (s_skelDir.empty() || i < 0 || i >= (int)s_skelLoaded.size())
 		return;
 	CellScopeOff heap;             // (shared by every cell: outlives the one reading it)
-	LightLock_Lock(&s_skelLock);
+	sysLock(&s_skelLock);
 	if (!s_skelLoaded[i])
 	{
 		std::vector<Skeleton> one;
@@ -207,14 +208,14 @@ void skeletonEnsure(int i)
 			logf("actors: cannot read %s", path);
 		s_skelLoaded[i] = true;
 	}
-	LightLock_Unlock(&s_skelLock);
+	sysUnlock(&s_skelLock);
 }
 
 int skeletonsTrim(const std::vector<int>& keep)
 {
 	if (s_skelDir.empty())
 		return 0;
-	LightLock_Lock(&s_skelLock);
+	sysLock(&s_skelLock);
 	size_t freed = 0;
 	for (size_t i = 0; i < s_skelLoaded.size(); i++)
 	{
@@ -227,7 +228,7 @@ int skeletonsTrim(const std::vector<int>& keep)
 		sk = Skeleton();
 		s_skelLoaded[i] = false;
 	}
-	LightLock_Unlock(&s_skelLock);
+	sysUnlock(&s_skelLock);
 	return (int)(freed / 1024);
 }
 
@@ -243,7 +244,7 @@ bool skeletonsLoad(const char* path)
 		files++;
 	if (files > 0)
 	{
-		LightLock_Init(&s_skelLock);
+		sysLockInit(&s_skelLock);
 		s_skelDir = dir;
 		g_sharedSkeletons.assign(files, Skeleton());
 		s_skelLoaded.assign(files, false);
@@ -317,7 +318,7 @@ static bool gpuSkinMesh(ActorMesh& m, const std::vector<u8>& inf)
 		else
 			o.wt[0] = 255;
 	}
-	GSPGPU_FlushDataCache(out, m.numVerts * sizeof(PackedSkinVertex));
+	gpuMemFlush(out, m.numVerts * sizeof(PackedSkinVertex));
 	lockedLinearFree(m.verts);
 	m.verts = out;
 	m.gpuSkin = true;
@@ -442,7 +443,7 @@ std::string actorRandomGroup(const ActorSet& set, const Actor& a, const char* pr
 bool actorMeshShown(const Actor& a, const ActorMesh& m)
 {
 	// (the torch while it's held out, the shield while it isn't)
-	if ((m.hand == 1 && !a.torchOut) || (m.hand == 2 && (a.torchOut || a.bothHands)))
+	if ((m.hand == 1 && (!a.torchOut || (m.rise && a.torchSprites))) || (m.hand == 2 && (a.torchOut || a.bothHands)))
 		return false;
 	// (faded out altogether: Azura's ghost before she shows, the Heart's flash before it dies)
 	if (!m.fade.empty() && actorMeshFade(a, m) < 0.004f)
@@ -603,7 +604,7 @@ bool actorsLoad(ActorSet& set, const char* path, const char* dataDir, const std:
 	for (auto& a : set.actors)
 	{
 		// (a cancelled stream, World::freeAll: the cell is thrown away, its people not read)
-		if (g_streamCancel && threadGetCurrent())
+		if (g_streamCancel && !sysIsMainThread())
 		{
 			zclose(f);
 			return false;
@@ -1186,7 +1187,7 @@ void actorDeform(ActorSet& set, Actor& a)
 				}
 				o[0] = acc[0]; o[1] = acc[1]; o[2] = acc[2];
 			}
-			GSPGPU_FlushDataCache(m.verts, m.numVerts * 24);
+			gpuMemFlush(m.verts, m.numVerts * 24);
 		}
 		else if (m.hasMorph)
 		{
@@ -1224,7 +1225,7 @@ void actorDeform(ActorSet& set, Actor& a)
 					}
 				memcpy(out + v * 24, p, 12);
 			}
-			GSPGPU_FlushDataCache(m.verts, m.numVerts * 24);
+			gpuMemFlush(m.verts, m.numVerts * 24);
 		}
 	}
 }

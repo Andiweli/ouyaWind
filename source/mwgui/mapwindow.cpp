@@ -1,5 +1,7 @@
 // The world map and the interiors' local map
+#include "platform/display.hpp"
 #include <algorithm>
+#include "platform/pad.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -33,17 +35,41 @@ bool Session::ensureMapTexture()
 // One tile of the 2x-detail map, read when the zoomed-in view needs it
 bool Session::ensureMapTile(int i)
 {
+	// On a thread, the base picture shown meanwhile: two of them were 0.6 s of the Vita's each time the map opened
 	MapTileTex& t = mapTiles[i];
 	if (t.loaded || t.failed)
 		return t.loaded;
-	char path[256];
-	snprintf(path, sizeof(path), "%s/%s", w.dataDir, w.game.map.tiles[i].file.c_str());
-	if (texImportFile(&t.tex, path))
-		t.loaded = true;
+	if (t.thread)
+	{
+		if (!t.done)
+			return false;
+		sysThreadJoin(t.thread, -1);
+		sysThreadFree(t.thread);
+		t.thread = nullptr;
+	}
+	else
+	{
+		for (const MapTileTex& o : mapTiles)
+			if (o.thread)
+				return false;                 // (one at a time)
+		t.path = std::string(w.dataDir) + "/" + w.game.map.tiles[i].file;
+		t.done = false;
+		auto read = [](void* arg) {
+			MapTileTex& t = *(MapTileTex*)arg;
+			t.ok = texImportFile(&t.tex, t.path.c_str());
+			__sync_synchronize();
+			t.done = true;
+		};
+		t.thread = sysThreadCreate(read, &t, 64 * 1024, 2, CORE_STREAM, "mw-map");
+		if (t.thread)
+			return false;
+		read(&t);
+	}
+	t.loaded = t.ok;
 	if (!t.loaded)
 	{
 		t.failed = true;
-		logf("map: cannot load %s", path);
+		logf("map: cannot load %s", t.path.c_str());
 	}
 	return t.loaded;
 }
@@ -52,6 +78,13 @@ void Session::freeMapTiles()
 {
 	for (MapTileTex& t : mapTiles)
 	{
+		if (t.thread)
+		{
+			sysThreadJoin(t.thread, -1);
+			sysThreadFree(t.thread);
+			t.thread = nullptr;
+			t.loaded = t.ok;
+		}
 		if (t.loaded)
 		{
 			LinearGuard guard;
@@ -354,7 +387,7 @@ bool Session::drawLocalFog(float ox, float oy, float picture)
 void Session::drawMapView(float x, float y, float vw, float vh, float zoom, bool full, bool local)
 {
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - (y + vh)), (u32)(320 - (x + vw)), (u32)(240 - y), (u32)(320 - x));
+	C2D_Clip(x, y, vw, vh);
 	uiRect(x, y, vw, vh, C2D_Color32(12, 9, 6, 255));
 	bool outside = w.current >= 0 && !w.cells[w.current].interior;
 	const UiInput& in = uiIn();
@@ -422,8 +455,8 @@ void Session::drawMapView(float x, float y, float vw, float vh, float zoom, bool
 						x + (ix0 - left * ds) * zd, y + (iy0 - top * ds) * zd, zd);
 				}
 			}
-			// Memory is tight: only two tiles stay loaded beyond the ones in view
-			int loaded = 0;
+			// Memory is tight (not the Vita's: it keeps all four): only two tiles stay loaded beyond the ones in view
+			int loaded = kOneScreen ? -count : 0;
 			for (int i = 0; i < count; i++)
 				loaded += mapTiles[i].loaded;
 			for (int i = 0; i < count && loaded > 2; i++)
@@ -435,7 +468,7 @@ void Session::drawMapView(float x, float y, float vw, float vh, float zoom, bool
 					loaded--;
 				}
 		}
-		else if (zoom <= 1.0f)
+		else if (zoom <= 1.0f && !kOneScreen)
 			freeMapTiles();
 		if (!detail)
 		{
@@ -659,7 +692,7 @@ void Session::drawMapView(float x, float y, float vw, float vh, float zoom, bool
 		if (mk.id == pinned)
 			drawMapTip(mk.name, mk.sx, mk.sy, x, y, vw);
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+	C2D_ClipOff();
 	uiFrame(x, y, vw, vh);
 }
 

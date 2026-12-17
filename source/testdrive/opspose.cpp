@@ -1,6 +1,7 @@
 // Tokens: bones, poses, view, faces
 #include <optional>
-#include <3ds.h>
+#include "mwrender/objectpaging.hpp"
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -135,6 +136,28 @@ std::optional<bool> opsPose(Session& s, const std::vector<std::string>& a)
 	}
 	// DETAILSCALE:<x> / ACTORDETAIL:<x>: the clutter cutoff and people's small-piece distance scaled, the fog as it is
 	// (mwrender/renderingmanager.hpp): shots of what shorter detail would lose
+	// PICTURE:<view>:<small things>:<people>:<motion>: the picture's dials (platform/console.hpp), the view held there
+	// SCENERY:<cells>: full detail reaches that many cells from the player's own (ConsoleProfile::sceneryCells; 1 the loaded
+	// ones alone), whatever the view distance asks
+	// HORIZON:off / on: what the hills hide drawn all the same (mwrender/objectpaging.hpp)
+	if (verb == "HORIZON" && a.size() >= 2)
+	{
+		g_horizonCull = a[1] != "off";
+		return true;
+	}
+	if (verb == "SCENERY" && a.size() >= 2)
+	{
+		g_profile.sceneryCells = atoi(a[1].c_str());
+		return true;
+	}
+	if (verb == "PICTURE" && a.size() >= 5)
+	{
+		g_picture.view = atoi(a[1].c_str()), g_picture.detail = atoi(a[2].c_str());
+		g_picture.people = atoi(a[3].c_str()), g_picture.motion = atoi(a[4].c_str());
+		pictureApply();
+		s.viewMode = Session::VIEW_MAX;
+		return true;
+	}
 	if ((verb == "DETAILSCALE" || verb == "ACTORDETAIL") && a.size() >= 2)
 	{
 		(verb == "DETAILSCALE" ? g_detailScale : g_actorDetailScale) = (float)atof(a[1].c_str());
@@ -297,7 +320,7 @@ std::optional<bool> opsPose(Session& s, const std::vector<std::string>& a)
 			std::string sp = a[2];
 			for (size_t k = 3; k < a.size(); k++)
 				sp += ":" + a[k];
-			// the id as given when there's such a spell (mw3ds_test_x), else with '_' as spaces ("fire_bite")
+			// the id as given when there's such a spell (vwind_test_x), else with '_' as spaces ("fire_bite")
 			w.stats.selectedSpell = sp.compare(0, 5, "item:") == 0 || w.game.spells.count(lower(sp)) ? lower(sp) : lower(spaced(sp));
 			if (s.testLegit && !TestDriver::canCast(s, w.stats.selectedSpell))
 				return fail(sp + " isn't a known spell or a carried item (LEGIT)");

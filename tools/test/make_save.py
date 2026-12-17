@@ -25,8 +25,8 @@ def main():
     ap.add_argument("--gold", type=int, default=0)
     a = ap.parse_args()
 
-    emu = Path(mwtools.get_env("MW3DS_EMU_DIR", "the Azahar folder"))
-    sd = emu / "user" / "sdmc" / "3ds" / "mw3ds"
+    emu = Path(mwtools.get_env("VITAWIND_EMU_DIR", "the Azahar folder"))
+    sd = emu / "user" / "sdmc" / "data" / "vitawind"
     out_dir = ROOT / a.data / "saves"
     for f in (sd / "save.json", sd / "save.json.meta"):
         f.unlink(missing_ok=True)

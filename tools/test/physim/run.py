@@ -9,8 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).parent
 BUILD = ROOT / "build" / "physim"
-# converted data to read (MW3DS_OUT=out/world for the whole island)
-DATA = Path(os.environ.get("MW3DS_OUT") or ROOT / "out" / "data")
+# converted data to read (VITAWIND_OUT=out/world for the whole island)
+DATA = Path(os.environ.get("VITAWIND_OUT") or ROOT / "out" / "data")
 
 
 def build():

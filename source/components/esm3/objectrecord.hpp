@@ -4,7 +4,7 @@
 #include "components/esm/defs.hpp"
 #include "components/misc/atom.hpp"
 #include "components/misc/cardtext.hpp"
-#include <3ds/types.h>
+#include "platform/sys.hpp"
 #include <vector>
 #include "components/esm3/effectlist.hpp"
 

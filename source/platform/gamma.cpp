@@ -1,4 +1,4 @@
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <math.h>
 #include <stdlib.h>
 #include "platform/gamma.hpp"
@@ -34,10 +34,6 @@ static const float kMinGamma = 0.8f, kMaxGamma = 4.0f;     // (Gamma's slider ov
 static const float kPollSecs = 3.0f;             // QTM read this often
 static const float kLuxSmoothSecs = 6.0f;        // a thumb over the camera or an exposure jump doesn't pump the picture
 static const float kEasePerSec = 0.5f;           // the value used moves at most this far a second
-#ifdef __3DS__
-static const s8 kCamExposure = 0;                // fixed (auto-exposure averages every scene to grey); Nintendo's -5..5
-static const int kCamFrames = 6;                 // the sensor settles over its first frames: the last is read
-#endif
 
 static GammaSensor s_sensor = SENSOR_NONE;
 static float s_lux = -1.0f;                      // smoothed QTM reading (-1: none yet)
@@ -49,7 +45,6 @@ static float s_pollIn = 0.0f;
 static float s_testLux = -1.0f;
 static int s_testLuma = -1;
 static volatile int s_camLuma = -1;              // the loading screen's camera reading (written by its thread)
-static Thread s_camThread = nullptr;
 static bool s_camRunning = false;
 static int s_camFailures = 0;
 static bool s_qtmOpen = false;                   // QTM's session is open (only while Auto gamma reads from it)
@@ -61,13 +56,7 @@ static bool qtmSessionOpen()
 	if (s_qtmOpen)
 		return true;
 	s_qtmReal = false;
-#ifdef __3DS__
-	if (s_testLux < 0.0f)
-		s_qtmReal = R_SUCCEEDED(qtmInit(QTM_SERVICE_SYSTEM));
-	s_qtmOpen = s_qtmReal || s_testLux >= 0.0f;
-#else
 	s_qtmOpen = true;
-#endif
 	return s_qtmOpen;
 }
 
@@ -75,10 +64,6 @@ static void qtmSessionClose()
 {
 	if (!s_qtmOpen)
 		return;
-#ifdef __3DS__
-	if (s_qtmReal)
-		qtmExit();
-#endif
 	s_qtmOpen = s_qtmReal = false;
 }
 
@@ -129,91 +114,16 @@ static void useLuma(int luma)
 	setLift(lift, "camera luma", (float)luma);
 }
 
-#ifdef __3DS__
-// One frame's mean brightness (0..255) from the inner camera at a fixed exposure; -1: no reading
-static int cameraLuma()
-{
-	if (R_FAILED(camInit()))
-		return -1;
-	const s16 w = 160, h = 120;           // QQVGA: about 38 KB, freed at once
-	u16* buf = (u16*)malloc(w * h * 2);
-	u32 bytes = 0;
-	int luma = -1;
-	if (buf && R_SUCCEEDED(CAMU_SetSize(SELECT_IN1, SIZE_QQVGA, CONTEXT_A))
-		&& R_SUCCEEDED(CAMU_SetOutputFormat(SELECT_IN1, OUTPUT_RGB_565, CONTEXT_A))
-		&& R_SUCCEEDED(CAMU_SetFrameRate(SELECT_IN1, FRAME_RATE_30))
-		&& R_SUCCEEDED(CAMU_SetAutoExposure(SELECT_IN1, false))
-		&& R_SUCCEEDED(CAMU_SetExposure(SELECT_IN1, kCamExposure))
-		&& R_SUCCEEDED(CAMU_SetTrimming(PORT_CAM1, false))
-		&& R_SUCCEEDED(CAMU_GetMaxBytes(&bytes, w, h))
-		&& R_SUCCEEDED(CAMU_SetTransferBytes(PORT_CAM1, bytes, w, h))
-		&& R_SUCCEEDED(CAMU_Activate(SELECT_IN1)))
-	{
-		CAMU_ClearBuffer(PORT_CAM1);
-		bool got = false;
-		if (R_SUCCEEDED(CAMU_StartCapture(PORT_CAM1)))
-		{
-			for (int f = 0; f < kCamFrames; f++)
-			{
-				Handle ev = 0;
-				if (R_FAILED(CAMU_SetReceiving(&ev, buf, PORT_CAM1, w * h * 2, (s16)bytes)))
-				{
-					got = false;
-					break;
-				}
-				// (a timeout is not an R_FAILED result: 0 is the frame)
-				got = svcWaitSynchronization(ev, 300000000LL) == 0;
-				svcCloseHandle(ev);
-				if (!got)
-					break;
-			}
-			CAMU_StopCapture(PORT_CAM1);
-		}
-		CAMU_Activate(SELECT_NONE);
-		if (got)
-		{
-			u32 sum = 0;
-			for (int i = 0; i < w * h; i++)
-			{
-				u16 p = buf[i];
-				u32 r = ((p >> 11) & 31) * 255 / 31, g = ((p >> 5) & 63) * 255 / 63, b = (p & 31) * 255 / 31;
-				sum += (r * 77 + g * 150 + b * 29) >> 8;
-			}
-			luma = (int)(sum / (w * h));
-		}
-	}
-	free(buf);
-	camExit();
-	return luma;
-}
-#endif
 
-static void camThread(void*)
+// (the Vita has no camera reading: a test's LUMA stands in for one)
+static void camRead()
 {
-#ifdef __3DS__
-	s_camLuma = cameraLuma();
-#else
 	s_camLuma = -1;
-#endif
 }
 
 void gammaInit()
 {
 	s_sensor = SENSOR_NONE;
-#ifdef __3DS__
-	// QTM is a New 3DS service; it says "unavailable" (and lux 400) on a New 2DS XL, and for blacklisted titles
-	if (qtmCheckServicesRegistered() && R_SUCCEEDED(qtmInit(QTM_SERVICE_SYSTEM)))
-	{
-		QtmStatus status = QTM_STATUS_UNAVAILABLE;
-		if (R_SUCCEEDED(QTMS_GetQtmStatus(&status)) && status != QTM_STATUS_UNAVAILABLE)
-			s_sensor = SENSOR_QTM;
-		// (closed again: gammaUpdate opens it only while Auto gamma is on)
-		qtmExit();
-	}
-	// Every model has the inner camera
-	if (s_sensor == SENSOR_NONE)
-		s_sensor = SENSOR_CAMERA;
-#endif
 	logf("gamma: light reading %s", s_sensor == SENSOR_QTM ? "QTM lux" : s_sensor == SENSOR_CAMERA
 		? "inner camera at loading screens" : "none");
 }
@@ -278,10 +188,6 @@ float gammaUpdate(float dt)
 		s_pollIn = kPollSecs;
 		float lux = s_testLux;
 		bool open = qtmSessionOpen();
-#ifdef __3DS__
-		if (s_testLux < 0.0f && (!open || R_FAILED(QTMS_GetCameraLuminance(&lux))))
-			lux = -1.0f;
-#endif
 		(void)open;
 		useLux(lux);
 	}
@@ -307,14 +213,8 @@ void gammaLoadStart()
 		s_camRunning = true;
 		return;
 	}
-	// Its own thread while the load runs (the reading waits on the camera most of its half second); none: on the spot
-	s_camLuma = -1;
 	s_camRunning = true;
-	s32 prio = 0x30;
-	svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-	s_camThread = threadCreate(camThread, nullptr, 16 * 1024, prio + 1, -2, false);
-	if (!s_camThread)
-		camThread(nullptr);
+	camRead();
 }
 
 void gammaLoadEnd()
@@ -322,12 +222,6 @@ void gammaLoadEnd()
 	if (!s_camRunning)
 		return;
 	s_camRunning = false;
-	if (s_camThread)
-	{
-		threadJoin(s_camThread, U64_MAX);
-		threadFree(s_camThread);
-		s_camThread = nullptr;
-	}
 	if (s_camLuma < 0)
 	{
 		if (s_camFailures++ == 0)

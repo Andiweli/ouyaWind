@@ -1,5 +1,7 @@
 // Books and scrolls: pages, pictures, take
 #include <cmath>
+#include "mwgui/brand.hpp"
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 #include "mwbase/session.hpp"
@@ -58,7 +60,55 @@ void Session::drawBook()
 	// (the text is black on the parchment, as Morrowind's books; light on the plain panel without it)
 	u32 ink = C2D_Color32(0, 0, 0, 255);
 	bool take = false, close = false;
-	if (o->scroll)
+	if (wideScreen())
+	{
+		// on the whole display: the scroll or the open book as large as fits over the buttons' line
+		namespace B = Brand;
+		// (the scroll's picture has black round it: on black it has no edge)
+		uiRect(0, 0, B::kW, B::kH, o->scroll ? C2D_Color32(0, 0, 0, 255) : B::fade(B::kNight, 0.55f));
+		const float aw = o->scroll ? 512.0f : 584.0f, ah = o->scroll ? 372.0f : 398.0f, k = 484.0f / ah, left = roundf((B::kW - aw * k) / 2), top = 6;
+		if (!art(o->scroll ? "scroll" : "book", left, top, aw * k, ah * k))
+		{
+			B::plate(left, top, aw * k, ah * k, 0.9f);
+			ink = B::kBone;
+		}
+		bool prev = false, next = false;
+		std::string place;
+		if (o->scroll)
+			uiTextBoxPictures(scroll, left + 60 * k, top + 84 * k, 410 * k, 235 * k, text, bookPicture, &w.game, 0.86f, ink);
+		else
+		{
+			const float scale = 0.80f;
+			if (text != bookPagesOf)
+			{
+				bookPages = uiPaginate(text, 250 * k, 328 * k, scale, bookPicture, &w.game);
+				bookPagesOf = text;
+				bookSpread = 0;
+			}
+			const int pages = (int)bookPages.size();
+			prev = bookSpread > 0, next = (bookSpread + 1) * 2 < pages;
+			for (int side = 0; side < 2; side++)
+			{
+				const int p = bookSpread * 2 + side;
+				if (p >= pages)
+					break;
+				const float px = left + (side ? 310 : 30) * k;
+				uiDrawPage(bookPages[p], px, top + 15 * k, 250 * k, scale, ink);
+				uiTextCentered(px + 125 * k, top + 360 * k, 0.6f, ink, std::to_string(p + 1));
+			}
+			if (pages > 2)
+				place = "L and R turn the pages";
+			const int turn = prev && ((in.down & (KEY_L | KEY_LEFT)) || uiHit(left, top, aw * k / 3, ah * k)) ? -1
+				: next && ((in.down & (KEY_R | KEY_RIGHT)) || uiHit(left + aw * k * 2 / 3, top, aw * k / 3, ah * k)) ? 1 : 0;
+			if (turn)
+			{
+				playSound(-1, turn > 0 ? "book page2" : "book page");
+				bookSpread += turn;
+			}
+		}
+		B::hints({ { B::CROSS, canTake ? w.game.gmst("stake", "Take") : "" }, { B::CIRCLE, w.game.gmst("sclose", "Close") } }, place);
+	}
+	else if (o->scroll)
 	{
 		// the scroll window is 512 x 372: Take and Close at its top corners, the text in 60, 84, 410 x 235
 		const float k = 320.0f / 512.0f, top = roundf((240.0f - 372.0f * k) / 2);

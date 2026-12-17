@@ -26,6 +26,8 @@ struct PlayerInput
 	int cycleWeapon = 0, cycleSpell = 0;    // -1 the previous, 1 the next
 	bool openMenus = false;
 	bool rest = false;
+	// The Vita's bindings (mwinput/bindings.hpp): the journal, the map, the quick wheel while its button is down, a quick save
+	bool openJournal = false, openMap = false, wheel = false, quickSave = false;
 	bool activate = false;   // GoldenEye: a tap of A (let go before it aimed): activate (the other layouts: A pressed)
 	// Gyro aim: how fast the console turns, degrees a second (sensitivity applied), around its up axis (+ right)
 	// and across (+ up). Turned into view angles one to one, not through the stick's look speed
@@ -88,9 +90,9 @@ inline float playerEyeZ(const Player& p) { return p.feet[2] + PLAYER_EYE_HEIGHT 
 // Places the player so the eye is at `eye`, then drops the feet onto the floor below.
 void playerSpawn(Player& p, Scene& scene, const float eye[3], float yaw, float pitch);
 void playerUpdate(Player& p, Scene& scene, const PlayerInput& in, float dt);
-// The gyroscope's raw counts as degrees a second: HIDUSER_GetGyroscopeRawToDpsCoefficient gives the counts for one
-// degree a second (14.375 on the console's sensor), so the counts are divided by it (a coefficient under 1 would be
-// degrees a second per count, and multiplies)
+// The 3DS gyroscope's raw counts as degrees a second: its coefficient was the counts for one degree a second (14.375 on
+// that sensor), so the counts are divided by it (a coefficient under 1 would be degrees a second per count, and
+// multiplies). (The Vita's motion sensor reads in degrees a second already: platform/pad.hpp)
 inline float gyroRawToDps(float raw, float coeff)
 {
 	return coeff >= 1.0f ? raw / coeff : raw * coeff;

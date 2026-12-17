@@ -29,7 +29,7 @@ CD = ROOT / "build" / "openmw-cd"
 
 
 def setup():
-    mw = Path(sbs.env_value("MW3DS_MORROWIND_DIR"))
+    mw = Path(sbs.env_value("VITAWIND_MORROWIND_DIR"))
     data_files = mw / "Data Files"
     data = CD / "data"
     if data.exists():
@@ -45,7 +45,7 @@ def setup():
     (CD / "openmw.cfg").write_text("\n".join([
         "# Written by tools/test/castdemo.py",
         f"data={q(sbs.OPENMW / 'resources' / 'vfs-mw')}", f"data={q(data_files)}", f"data={q(data)}",
-        "fallback-archive=Morrowind.bsa", "content=Morrowind.esm", "content=mw3ds_cd.omwscripts", f"user-data={q(user)}"]
+        "fallback-archive=Morrowind.bsa", "content=Morrowind.esm", "content=vwind_cd.omwscripts", f"user-data={q(user)}"]
         + fallbacks + [""]))
     ini, importer = mw / "Morrowind.ini", sbs.OPENMW / "openmw-iniimporter.exe"
     if ini.exists() and importer.exists():
@@ -60,12 +60,12 @@ def film_3ds(saves, exe, dest, seconds):
     """The 3DS side: the reporter's save, the same spell at Dralas Gilu, recorded by tools/test/video.py (a fixed 1/30 s a frame, 15
     pictures a second): the top screen, from the cast on, `seconds` long, with the game's sound. Returns the cast's time in the
     recording (the steps before it; a SHOT step is not a fixed time: it ends on its picture, so those videos ran twice too fast)."""
-    before = ["# start: save:sdmc:/3ds/mw3ds/test_issue61.sav", "3 0 0 0 0 MSG", "0.3 0 0 0 0 SEED:7",
+    before = ["# start: save:ux0:data/vitawind/test_issue61.sav", "3 0 0 0 0 MSG", "0.3 0 0 0 0 SEED:7",
               "0.3 0 0 0 0 SETSKILL:destruction:100", "0.3 0 0 0 0 SETATTR:willpower:100", "0.3 0 0 0 0 SETATTR:luck:100",
               "0.3 0 0 0 0 SETMAGICKA:1000", "0.3 0 0 0 0 TP:1519:-57400:1500:180+POV:first+HUD:off", "8 0 0 0",
               "0.3 0 0 0 0 FACE:dralas%gilu", "1 0 0 0"]
     lead = sum(float(ln.split()[0]) for ln in before[1:])
-    steps = before + ["0.1 0 0 0 0 CAST:mw3ds_spell_962433", f"{seconds + 2} 0 0 0"]
+    steps = before + ["0.1 0 0 0 0 CAST:vwind_spell_962433", f"{seconds + 2} 0 0 0"]
     case = ROOT / "tools" / "test" / "cases" / "scratch" / "castdemo-3ds.txt"
     case.parent.mkdir(parents=True, exist_ok=True)
     case.write_text(chr(10).join(steps) + chr(10))
@@ -81,7 +81,7 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "build" / "castdemo"))
     ap.add_argument("--timeout", type=int, default=120)
     ap.add_argument("--video", default="", help="a folder with test_issue61.sav: film both sides side by side")
-    ap.add_argument("--exe", default=str(ROOT / "build" / "native" / "mw3ds-native.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "native" / "vitawind-native.exe"))
     a = ap.parse_args()
     user = setup()
     for f in (CD / "openmw.log", user / "openmw.log"):
@@ -99,7 +99,7 @@ def main():
         while time.time() < end and not done and proc.poll() is None:
             logs = [f for f in (CD / "openmw.log", user / "openmw.log") if f.exists()]
             if logs:
-                lines = [ln.split("MW3DS-CD", 1)[1].strip() for ln in logs[0].read_text(errors="replace").splitlines() if "MW3DS-CD" in ln]
+                lines = [ln.split("VITAWIND-CD", 1)[1].strip() for ln in logs[0].read_text(errors="replace").splitlines() if "VITAWIND-CD" in ln]
                 done = any(ln == "done" for ln in lines)
                 # (filming from the "begin" line, a second before the Use press, so the film is running when it comes)
                 if a.video and not cap and any(ln.startswith("begin") for ln in lines):
@@ -139,7 +139,7 @@ def main():
         cast_wall = None
         if logtxt:
             for ln in logtxt.read_text(errors="replace").splitlines():
-                if "MW3DS-CD cast" in ln:
+                if "VITAWIND-CD cast" in ln:
                     m = re.match(r"\[(\d+):(\d+):(\d+)\.(\d+)", ln)
                     if m:
                         now = time.localtime(cap_t)

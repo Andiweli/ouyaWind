@@ -16,11 +16,7 @@ void platformRunOver()
 
 bool platformFailFast()
 {
-	return getenv("MW3DS_FAILFAST") != nullptr;
-}
-
-void platformClearVram()
-{
+	return getenv("VITAWIND_FAILFAST") != nullptr;
 }
 
 int main()

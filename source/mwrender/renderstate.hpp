@@ -31,7 +31,7 @@ struct RenderState
 	// Spell visuals: a static's piece for a moment, modelled around an actor's feet and facing as it faces (OpenMW's
 	// Animation::addEffect), or at a spot (an area burst, blood)
 	struct Vfx { std::string piece; float pos[3]; float age, life; int follow; float yaw = 0.0f, scale = 1.0f; bool loop = false; std::string what; int effect = -1;
-		bool world = false; float until = -1.0f; std::string bone; bool rest = false; bool ability = false;
+		bool world = false; float until = -1.0f; std::string bone; bool rest = false; bool ability = false; bool lengthSoon = false;
 		float drawnLo[3], drawnHi[3]; bool drawnSet = false; };   // drawn*: the box of the sprays it drew last frame (queueBlendedExtras)   // rest: a world object's rest piece   // ability: an actor's ability's continuous effect (updateAbilityVfx)   // bone: on that bone of its follow (a casting hand's glow)   // world: a placed object's own (updateWorldFx); until: its time held there once reached   // what: its static's id   // follow: -2 stays put, -1 the player, else a ref whose feet it keeps to
 	std::vector<Vfx> vfx;
 	static constexpr int kMaxVfx = 12;             // at once: past it a nearer one takes the farthest one's place
@@ -44,6 +44,11 @@ struct RenderState
 	struct CreatureFx { std::string piece; float prevTime = -1.0f; int prevGroup = -1; std::vector<int> bones;
 		std::vector<float> live; std::vector<float> clock; };
 	std::unordered_map<int, CreatureFx> creatureFx;
+	// A torch held out near the player: its fire [0] and smoke [1] as particles (kind, pos[3], vel[3], age, life, size) shed
+	// where its flame is. By the actor's ref, kTorchBody the player's own in third person
+	struct TorchFx { std::vector<float> live; float owed[2] = {}, at[3] = {}; C3D_Tex* tex[2] = {}; bool seen = false; };
+	std::unordered_map<int, TorchFx> torchFx;
+	static constexpr int kTorchBody = -1;
 	static constexpr float kWorldFxRange = 12000.0f;   // (a giant like the Akulakhan chamber's model stands far from its origin)
 	std::unordered_map<int, std::pair<std::string, float>> objectGroups;   // ref -> group a script played on it, world time then
 	// A door's moving collision to take away or put back (WorldFxDef away / back): at World::time `at`, from a group
@@ -63,6 +68,9 @@ struct RenderState
 	// the console's longest view, or its middle one while the longest runs too slow. An Old 3DS also caps the frame rate
 	// at 30 or 20 (frameCap: main hands it to C3D_FrameRate)
 	float viewScale = g_profile.viewScaleMax, workCost = 0.0f, frameCost = 0.0f;
+	// Keep it smooth with Far detail on: seconds the frames have run slow with it drawn, seconds until it is tried again,
+	// and how long that wait is next time
+	float scenerySlowFor = 0.0f, sceneryRetryIn = 0.0f, sceneryWait = 20.0f;
 	// ... and the share drawn: eased, viewScale in steps of kViewStep, moved only once viewScale has left the step by a
 	// whole one (the frame cost hovering at its threshold saws viewScale by a few thousandths every frame, and drawn as
 	// it is the fog's reach moved with it: the walkways' edges in the fog flashed frame by frame); in two views the same

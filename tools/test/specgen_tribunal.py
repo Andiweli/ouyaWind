@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "convert"))
-os.environ["MW3DS_TRIBUNAL"] = "1"
+os.environ["VITAWIND_TRIBUNAL"] = "1"
 import mwfiles  # noqa: E402
 from build_game import CONSTANT_TARGET_EFFECTS  # noqa: E402
 

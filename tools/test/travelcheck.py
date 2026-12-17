@@ -1,7 +1,7 @@
 """Every travel destination (silt striders, boats, gondolas, guild guides, Propylon-less: what game.json's
 actors offer) checked with physim: the cell is converted and a floor is under the spot.
 
-  MW3DS_OUT=out/world python tools/test/travelcheck.py
+  VITAWIND_OUT=out/world python tools/test/travelcheck.py
 Report: build/travelcheck-<data>.txt"""
 import json
 import re

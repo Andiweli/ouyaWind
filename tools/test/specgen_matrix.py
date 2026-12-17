@@ -114,7 +114,7 @@ class Case:
             self.step(f"ADDEFFECT:{self.effect}:{lo}:{hi}:{dur}:0:{self.arg}:0", 0.1)
             if src == "spell":
                 self.step(f"MAKESPELL:m{self.n}", 0.1)
-                self.step(f"CAST:mw3ds_test_m{self.n}")
+                self.step(f"CAST:vwind_test_m{self.n}")
             else:
                 self.item = f"matrix_{self.n}"
                 self.step(f"MAKEITEM:{BASE_ITEM}:{self.item}:{'once' if src == 'once' else 'constant' if src == 'constant' else 'use'}")
@@ -223,7 +223,7 @@ def dispel(probe, source):
     c.refill()
     c.step("ADDEFFECT:57:100:100:1:0:-:0", 0.1)               # Dispel
     c.step("MAKESPELL:dispel", 0.1)
-    c.step("CAST:mw3ds_test_dispel")
+    c.step("CAST:vwind_test_dispel")
     c.wait(2)
     if stays:
         c.there()

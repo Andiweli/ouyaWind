@@ -1,5 +1,6 @@
 // The character: journal, stats, character creation, level progress, death and the end
 #include <algorithm>
+#include "platform/pad.hpp"
 #include <cctype>
 #include <cmath>
 #include <cstdio>

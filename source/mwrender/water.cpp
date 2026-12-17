@@ -1,6 +1,7 @@
 // The water surface's animated frames and their slide (OpenMW's Water)
 
 #include <algorithm>
+#include "platform/gpumem.hpp"
 #include <citro3d.h>
 #include <cmath>
 #include <cstring>
@@ -269,7 +270,7 @@ void drawSunRoad(float time, bool secondEye)
 				*ix++ = a; *ix++ = (u16)(a + 1); *ix++ = (u16)(a + kLightCols);
 				*ix++ = (u16)(a + 1); *ix++ = (u16)(a + kLightCols + 1); *ix++ = (u16)(a + kLightCols);
 			}
-		GSPGPU_FlushDataCache(indices, (kLightRings - 1) * (kLightCols - 1) * 6 * 2);
+		gpuMemFlush(indices, (kLightRings - 1) * (kLightCols - 1) * 6 * 2);
 	}
 	// Rings spaced out geometrically: close together near the eye, where the fresnel turn happens inside a few
 	// hundred units, far apart out at the fog where it has long since settled. Both eyes of a stereo frame get the
@@ -322,7 +323,7 @@ void drawSunRoad(float time, bool secondEye)
 		}
 	}
 	if (!secondEye)
-		GSPGPU_FlushDataCache(verts, kLightRings * kLightCols * CELL_VERTEX_SIZE);
+		gpuMemFlush(verts, kLightRings * kLightCols * CELL_VERTEX_SIZE);
 	ActorMesh m = {};
 	m.flags = BATCH_BLEND | BATCH_ADDITIVE | BATCH_TWO_SIDED;
 	m.numVerts = kLightRings * kLightCols;

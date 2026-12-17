@@ -1,4 +1,5 @@
 #include "mwrender/renderingmanager.hpp"
+#include "platform/gpumem.hpp"
 
 #include <algorithm>
 #include <citro3d.h>
@@ -290,7 +291,7 @@ static void glowStage(u32 glow)
 		C3D_TexEnvInit(C3D_GetTexEnv(kTevGlow));
 		return;
 	}
-	float k = 0.30f + 0.12f * sinf(osGetTime() * 0.004f);
+	float k = 0.30f + 0.12f * sinf(sysTimeMs() * 0.004f);
 	u32 r = (u32)(((glow >> 16) & 255) * k), g = (u32)(((glow >> 8) & 255) * k), b = (u32)((glow & 255) * k);
 	C3D_TexEnv* env = C3D_GetTexEnv(kTevGlow);
 	C3D_TexEnvInit(env);
@@ -375,8 +376,9 @@ static void setBatchState(C3D_Tex* tex, const CellBatch& b, DrawMode mode, float
 	}
 	else if (b.flags & BATCH_RISE)
 	{
-		// Smoke and steam: the puff climbs the quad and sways a little
-		setUvOffset(0.05f * sinf(time * 1.3f), fmodf(time * 0.35f, 1.0f));
+		// Smoke and steam: the puff climbs the quad and sways a little (v runs up the picture: taking from it moves the
+		// picture up; it was added, and torches' smoke sank into their fire)
+		setUvOffset(0.05f * sinf(time * 1.3f), 1.0f - fmodf(time * 0.35f, 1.0f));
 	}
 	else
 		setUvOffset(0.0f, 0.0f);
@@ -943,7 +945,7 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 	MARK("draw world");
 	Cell& here = w.here();
 	bindPipeline();
-	u64 drawSince = svcGetSystemTick();
+	u64 drawSince = sysTick();
 	bool fog = here.fogEnd > 0.0f;
 	const float viewEnd = here.fogEnd;
 	float fogStart = here.fogStart * fogScale, fogEnd = viewEnd * fogScale;
@@ -1090,16 +1092,31 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 	// The last frame's lists while the eye has hardly moved (4 units, a degree: well inside the frustum's 15% margin),
 	// for a few frames, with the same cells and the same reach: standing or turning slowly, the culling is skipped
 	static float listAt[5] = { 1e30f }, listReach[4];
+	// The cells drawn: the loaded ones, then outdoors those only to be seen (World::scenery) that aren't loaded
+	static std::vector<LoadedCell*> drawn;
+	if (!secondEye)
+	{
+		drawn = w.loaded;
+		if (fog && !(here.flags & CELL_INTERIOR) && !w.sceneryHidden)
+			for (LoadedCell* l : w.scenery)
+				if (!w.cells[l->index].live)
+					drawn.push_back(l);
+	}
+	const size_t numLoaded = w.loaded.size();
+	// (outdoors: what the hills hide isn't drawn)
+	const bool hills = fog && !(here.flags & CELL_INTERIOR);
+	if (hills && !secondEye)
+		horizonLook(cam.pos);
 	static int listAge = 0;
 	static size_t listSig = 0;
-	size_t sig = w.loaded.size();
-	for (LoadedCell* l : w.loaded)
+	size_t sig = drawn.size();
+	for (LoadedCell* l : drawn)
 		sig = sig * 31 + (size_t)l->cell.batches.data() + l->cell.batches.size() + l->cell.places.size();
 	float reach[4] = { fog ? fogEnd : 0.0f, fogScale, g_profile.detailScale, g_detailScale };
 	float dyaw = fabsf(remainderf(cam.yaw - listAt[3], 6.2831853f));
 	bool reuse = !secondEye && listAge < 6 && sig == listSig && memcmp(reach, listReach, sizeof(reach)) == 0
 		&& dyaw < 0.0175f && fabsf(cam.pitch - listAt[4]) < 0.0175f && fabsf(cam.pos[0] - listAt[0])
-		+ fabsf(cam.pos[1] - listAt[1]) + fabsf(cam.pos[2] - listAt[2]) < 4.0f && visible.size() == w.loaded.size();
+		+ fabsf(cam.pos[1] - listAt[1]) + fabsf(cam.pos[2] - listAt[2]) < 4.0f && visible.size() == drawn.size();
 	if (!secondEye)
 	{
 		listAge = reuse ? listAge + 1 : 0;
@@ -1112,10 +1129,10 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 		}
 	}
 	if (!secondEye && !reuse)
-		visible.resize(w.loaded.size());
-	for (size_t k = 0; k < w.loaded.size() && !secondEye && !reuse; k++)
+		visible.resize(drawn.size());
+	for (size_t k = 0; k < drawn.size() && !secondEye && !reuse; k++)
 	{
-		Cell& cell = w.loaded[k]->cell;
+		Cell& cell = drawn[k]->cell;
 		// (the batches, then the shared models' placements)
 		const size_t nb = cell.batches.size();
 		visible[k].resize(nb + cell.places.size());
@@ -1132,7 +1149,7 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 					cell.batchMin[j] = fminf(cell.batchMin[j], p.bmin[j]), cell.batchMax[j] = fmaxf(cell.batchMax[j], p.bmax[j]);
 			cell.batchBoundsOf = cell.batches.size();
 		}
-		if (!cell.batches.empty() && !boxVisible(fr, cell.batchMin, cell.batchMax))
+		if (!cell.batches.empty() && (!boxVisible(fr, cell.batchMin, cell.batchMax) || (hills && horizonHides(cell.batchMin, cell.batchMax))))
 		{
 			std::fill(visible[k].begin(), visible[k].end(), 0);
 			total += visible[k].size();
@@ -1143,17 +1160,18 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 			const CellBatch& b = cell.batches[i];
 			// Clutter's own cutoff shrinks with the view; terrain blend layers only near the player
 			// (far chunks show their main texture, mostly under fog anyway)
-			float maxDist = b.maxDist * fogScale * g_profile.detailScale * g_detailScale;
+			// (past the loaded cells only the dial's: what is a few pixels there isn't worth its draw)
+			float maxDist = b.maxDist * (k < numLoaded ? fogScale : 1.0f) * g_profile.detailScale * g_detailScale;
 			if (b.flags & BATCH_DECAL)
 				maxDist = kTerrainLayerDistance * fogScale;
-			visible[k][i] = boxVisible(fr, b.bmin, b.bmax, maxDist);
+			visible[k][i] = boxVisible(fr, b.bmin, b.bmax, maxDist) && !(hills && horizonHides(b.bmin, b.bmax));
 			shown += visible[k][i];
 		}
 		for (size_t i = 0; i < cell.places.size(); i++)
 		{
 			const SharedPlace& p = cell.places[i];
-			float maxDist = p.maxDist * fogScale * g_profile.detailScale * g_detailScale;
-			visible[k][nb + i] = boxVisible(fr, p.bmin, p.bmax, maxDist);
+			float maxDist = p.maxDist * (k < numLoaded ? fogScale : 1.0f) * g_profile.detailScale * g_detailScale;
+			visible[k][nb + i] = boxVisible(fr, p.bmin, p.bmax, maxDist) && !(hills && horizonHides(p.bmin, p.bmax));
 			shown += visible[k][nb + i];
 		}
 		total += visible[k].size();
@@ -1177,9 +1195,9 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 		opaque.clear();
 		placeDraws.clear();
 	}
-	for (size_t k = 0; k < w.loaded.size() && !secondEye; k++)
+	for (size_t k = 0; k < drawn.size() && !secondEye; k++)
 	{
-		Cell& cell = w.loaded[k]->cell;
+		Cell& cell = drawn[k]->cell;
 		for (size_t i = 0; i < cell.batches.size(); i++)
 			if (visible[k][i] && batchPass(cell.batches[i]) == 0)
 				opaque.push_back({ batchTexture(cell, cell.batches[i]),
@@ -1230,7 +1248,7 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 			setModelView(pd.mv);
 			atView = false;
 			CellBatch b = *d.b;
-			b.colors = placeColors(w.loaded[pd.cell]->cell, *pd.p, *d.b);
+			b.colors = placeColors(drawn[pd.cell]->cell, *pd.p, *d.b);
 			drawBatchTex(d.tex, b, DRAW_WORLD, time);
 		}
 		if (!atView)
@@ -1257,14 +1275,15 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 		for (auto& d : distantCells())
 		{
 			int ci = w.gridCell(d.gx, d.gy);
-			if (ci >= 0 && w.cells[ci].live)
+			if (ci >= 0 && (w.cells[ci].live || (w.cells[ci].far && !w.sceneryHidden)))
 				continue;
-			if (boxVisible(far, d.batch.bmin, d.batch.bmax, horizonEnd + 500.0f))
+			if (boxVisible(far, d.batch.bmin, d.batch.bmax, horizonEnd + 500.0f) && !horizonHides(d.batch.bmin, d.batch.bmax))
 			{
 				drawBatchTex(nullptr, d.batch, DRAW_WORLD, time);
 				draws++;
 			}
-			if (d.statics.numIndices && boxVisible(far, d.statics.bmin, d.statics.bmax, horizonEnd + 500.0f))
+			if (d.statics.numIndices && boxVisible(far, d.statics.bmin, d.statics.bmax, horizonEnd + 500.0f)
+				&& !horizonHides(d.statics.bmin, d.statics.bmax))
 			{
 				drawBatchTex(nullptr, d.statics, DRAW_WORLD, time);
 				draws++;
@@ -1274,15 +1293,15 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 			setFogVec(fogStart, fogEnd);
 	}
 	drawProfAdd(DRAWP_DISTANT, drawSince);
-	for (size_t k = 0; k < w.loaded.size() && (g_renderParts & RENDER_LAYERS); k++)
-		draws += drawBatches(w.loaded[k]->cell, w.loaded[k]->cell.batches, 1, &visible[k], time);
+	for (size_t k = 0; k < drawn.size() && (g_renderParts & RENDER_LAYERS); k++)
+		draws += drawBatches(drawn[k]->cell, drawn[k]->cell.batches, 1, &visible[k], time);
 
 	// Enchanted things lying about shimmer: their own triangles in the cell's batches (Ref::ranges; the cell lists them
 	// when it loads, LoadedCell::glowRefs)
-	for (size_t k = 0; k < w.loaded.size() && g_gpu.caustCount && (g_renderParts & RENDER_OPAQUE); k++)
+	for (size_t k = 0; k < drawn.size() && g_gpu.caustCount && (g_renderParts & RENDER_OPAQUE); k++)
 	{
-		Cell& cell = w.loaded[k]->cell;
-		for (auto& g : w.loaded[k]->glowRefs)
+		Cell& cell = drawn[k]->cell;
+		for (auto& g : drawn[k]->glowRefs)
 		{
 			const Ref& r = w.refs[g.first];
 			if (!r.visible())
@@ -1299,6 +1318,25 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 		}
 	}
 
+	// (the scenery's: where they stood)
+	for (size_t k = numLoaded; k < drawn.size() && (g_renderParts & RENDER_DOORS); k++)
+	{
+		LoadedCell* l = drawn[k];
+		for (size_t i = 0; i < l->cell.doors.size() && i < l->doorAt.size(); i++)
+		{
+			const float* at = l->doorAt[i].data();
+			const float bmin[3] = { at[3] - 150.0f, at[7] - 150.0f, at[11] - 150.0f }, bmax[3] = { at[3] + 150.0f, at[7] + 150.0f, at[11] + 150.0f };
+			if (at[0] * at[0] + at[4] * at[4] + at[8] * at[8] < 1e-6f || !boxVisible(fr, bmin, bmax, 4000.0f * g_profile.detailScale) || horizonHides(bmin, bmax))
+				continue;
+			C3D_Mtx model, mv;
+			for (int r = 0; r < 3; r++)
+				model.r[r] = FVec4_New(at[r * 4], at[r * 4 + 1], at[r * 4 + 2], at[r * 4 + 3]);
+			model.r[3] = FVec4_New(0, 0, 0, 1);
+			Mtx_Multiply(&mv, &view, &model);
+			setModelView(mv);
+			draws += drawBatches(l->cell, l->cell.doors[i].batches, 0, nullptr, time);
+		}
+	}
 	// Swinging doors: object-space meshes with the door's placement and swing angle
 	for (LoadedCell* l : w.loaded)
 		for (auto& d : l->cell.doors)
@@ -1336,7 +1374,7 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 	// Skip actors behind the camera or past the view distance; refresh deformation at 30 Hz
 	// (alternating actors), and at 7.5 Hz for actors far enough that nobody can tell.
 	drawProfAdd(DRAWP_LAYERS, drawSince);     // (the terrain layers, the shimmers and the doors)
-	u64 actorStart = svcGetSystemTick();
+	u64 actorStart = sysTick();
 	// (an Old 3DS draws people and creatures to 4000 outdoors: each is a re-skin and a dozen draws)
 	float maxDist = fog && !(here.flags & CELL_INTERIOR)
 		? fminf(fogEnd, g_profile.actorViewLimit > 0.0f ? g_profile.actorViewLimit : kActorViewDistance) : 4000.0f;
@@ -1354,7 +1392,7 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 				float dist2 = d[0] * d[0] + d[1] * d[1];
 				float bmin[3] = { a.place[3] - 80.0f, a.place[7] - 80.0f, a.place[11] - 10.0f };
 				float bmax[3] = { a.place[3] + 80.0f, a.place[7] + 80.0f, a.place[11] + 150.0f };
-				if (!boxVisible(fr, bmin, bmax) || dist2 > maxDist * maxDist)
+				if (!boxVisible(fr, bmin, bmax) || dist2 > maxDist * maxDist || (hills && horizonHides(bmin, bmax)))
 					continue;
 				// Re-skinned for each new pose: World::update poses those with skins on the re-skin cadence (often up close,
 				// less often the smaller they are on screen). A pose held for a side-by-side shot (the test driver's POSE)
@@ -1457,12 +1495,12 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 		setTint(worldTint());
 	}
 
-	drawSince = svcGetSystemTick();
-	g_profActorsMs += (drawSince - actorStart) * 1000.0f / SYSCLOCK_ARM11;
+	drawSince = sysTick();
+	g_profActorsMs += (drawSince - actorStart) * 1000.0f / kSysTickHz;
 
-	for (size_t k = 0; k < w.loaded.size() && (g_renderParts & RENDER_BLENDED); k++)
+	for (size_t k = 0; k < drawn.size() && (g_renderParts & RENDER_BLENDED); k++)
 	{
-		std::vector<CellBatch>& batches = w.loaded[k]->cell.batches;
+		std::vector<CellBatch>& batches = drawn[k]->cell.batches;
 		for (size_t i = 0; i < batches.size(); i++)
 			if (batchPass(batches[i]) == 2 && visible[k][i])
 			{
@@ -1470,16 +1508,16 @@ int rendererDrawWorld(World& w, const RenderCamera& cam, float eyeShift, bool se
 				float c[3];
 				for (int j = 0; j < 3; j++)
 					c[j] = (b.bmin[j] + b.bmax[j]) * 0.5f - cam.pos[j];
-				BlendDraw bd = { c[0] * c[0] + c[1] * c[1] + c[2] * c[2], &w.loaded[k]->cell, &b, nullptr, view, 0 };
+				BlendDraw bd = { c[0] * c[0] + c[1] * c[1] + c[2] * c[2], &drawn[k]->cell, &b, nullptr, view, 0 };
 				memcpy(bd.tint, worldTint(), sizeof(bd.tint));
 				g_gpu.blendQueue.push_back(bd);
 			}
 	}
 	for (const PlaceDraw& pd : placeDraws)
 	{
-		if (!(g_renderParts & RENDER_BLENDED) || pd.cell >= w.loaded.size())
+		if (!(g_renderParts & RENDER_BLENDED) || pd.cell >= drawn.size())
 			break;
-		Cell& cell = w.loaded[pd.cell]->cell;
+		Cell& cell = drawn[pd.cell]->cell;
 		const SharedModel& sm = cell.models[pd.p->model];
 		float c[3];
 		for (int j = 0; j < 3; j++)
@@ -1522,6 +1560,12 @@ int rendererDrawWorldBlended(bool secondEye)
 	if (!secondEye)
 		g_worldDraws += draws;
 	return draws;
+}
+
+// What is drawn next gives its own light (a torch's fire at night): whole, not in the hour's tint. false: the tint back
+void rendererOwnLight(bool on)
+{
+	setTint(on ? kNoTint : worldTint());
 }
 
 void rendererDrawMesh(const ActorMesh& m, const C3D_Mtx* model, C3D_Tex* tex)
@@ -1604,7 +1648,7 @@ void rendererDrawMeshGlow(const ActorMesh& m, const C3D_Mtx* model, C3D_Tex* tex
 	{
 		// without the shimmer's frames in the data: the colour added over the lit texture (a free combiner
 		// stage), pulsing
-		float k = 0.30f + 0.12f * sinf(osGetTime() * 0.004f);
+		float k = 0.30f + 0.12f * sinf(sysTimeMs() * 0.004f);
 		u32 r = (u32)(((glow >> 16) & 255) * k), g = (u32)(((glow >> 8) & 255) * k), b = (u32)((glow & 255) * k);
 		C3D_TexEnv* env = C3D_GetTexEnv(kTevGlow);
 		C3D_TexEnvInit(env);
@@ -1645,7 +1689,14 @@ void rendererDrawActor(Actor& a, const std::vector<C3D_Tex*>& textures, bool vie
 			C3D_Tex* tex = m.tex >= 0 && m.tex < (int)textures.size() ? textures[m.tex] : nullptr;
 			C3D_Mtx model;
 			actorMeshMatrix(a, m, &model);
+			// (a torch's fire gives its own light, whatever the hour)
+			float was[3];
+			memcpy(was, g_gpu.tintNow, sizeof(was));
+			if (m.rise && (m.flags & BATCH_CLAMP))
+				setTint(kNoTint);
 			rendererDrawMeshGlow(m, &model, tex, g_gpu.meshAlpha < 0.999f ? 0 : m.glow);     // (an enchanted item shimmers)
+			if (m.rise && (m.flags & BATCH_CLAMP))
+				setTint(was);
 		}
 	g_gpu.meshAlpha = 1.0f;
 	if (viewModel)
@@ -1721,7 +1772,7 @@ void rendererDrawSprites(const float* pos, const float* half, int n, C3D_Tex* te
 			for (int k = 0; k < 6; k++)
 				indices[q * 6 + k] = (u16)(q * 4 + idx[k]);
 		}
-		GSPGPU_FlushDataCache(indices, kMaxPerDraw * 6 * 2);
+		gpuMemFlush(indices, kMaxPerDraw * 6 * 2);
 	}
 	n = std::min(n, kMaxPerDraw);
 	if (!ring || n <= 0)
@@ -1749,7 +1800,7 @@ void rendererDrawSprites(const float* pos, const float* half, int n, C3D_Tex* te
 			p[4] = corner[i][1] * 0.5f + 0.5f;
 			memcpy(v + (q * 4 + i) * 24 + 20, colors ? &colors[q] : &rgba, 4);
 		}
-	GSPGPU_FlushDataCache(v, n * 4 * 24);
+	gpuMemFlush(v, n * 4 * 24);
 	ActorMesh m = {};
 	m.flags = BATCH_BLEND | (additive ? BATCH_ADDITIVE : 0) | BATCH_TWO_SIDED | BATCH_CLAMP;
 	m.numVerts = n * 4;
@@ -1772,7 +1823,7 @@ void rendererDrawGlow(const float pos[3], float size, u32 rgba)
 		indices = (u16*)lockedLinearAlloc(6 * 2);
 		static const u16 idx[6] = { 0, 1, 2, 0, 2, 3 };
 		memcpy(indices, idx, sizeof(idx));
-		GSPGPU_FlushDataCache(indices, sizeof(idx));
+		gpuMemFlush(indices, sizeof(idx));
 	}
 	if (!ring || g_gpu.glowCount >= kMaxGlows)
 		return;
@@ -1790,7 +1841,7 @@ void rendererDrawGlow(const float pos[3], float size, u32 rgba)
 		p[3] = p[4] = 0.0f;
 		memcpy(v + i * 24 + 20, &rgba, 4);
 	}
-	GSPGPU_FlushDataCache(verts, 4 * 24);
+	gpuMemFlush(verts, 4 * 24);
 	ActorMesh m = {};
 	m.flags = BATCH_BLEND | BATCH_ADDITIVE | BATCH_TWO_SIDED;
 	m.numVerts = 4;

@@ -1,5 +1,7 @@
 // Character creation: the class menus (pick, the quiz, make one's own)
 #include <algorithm>
+#include "mwgui/brand.hpp"
+#include "platform/pad.hpp"
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -10,13 +12,25 @@
 
 void Session::drawClassMethod()
 {
-	header(w.game.gmstLabel("sclass", "Class"));
-	uiPanel(4, 28, 312, 60);
-	uiTextBox(scroll, 6, 34, 308, 50, "Socucius Ergalla needs to record your class. How would you like to do this?", 0.5f, false);
-	const UiInput& in = uiIn();
-	if (in.down & KEY_DOWN) focus = (focus + 1) % 3;
-	if (in.down & KEY_UP) focus = (focus + 2) % 3;
-	if (uiButton(20, 98, 280, 38, w.game.gmst("sclasschoicemenu1", "Answer his questions"), focus == 0))
+	const std::string words = "Socucius Ergalla needs to record your class. How would you like to do this?";
+	const std::string ways[3] = { w.game.gmst("sclasschoicemenu1", "Answer his questions"), w.game.gmst("sclasschoicemenu2", "Pick from the class list"),
+		w.game.gmst("sclasschoicemenu3", "Create a custom class") };
+	int b = -1;
+	if (wideScreen())
+		b = wideChoices(w.game.gmstLabel("sclass", "Class"), words, { ways[0], ways[1], ways[2] });
+	else
+	{
+		header(w.game.gmstLabel("sclass", "Class"));
+		uiPanel(4, 28, 312, 60);
+		uiTextBox(scroll, 6, 34, 308, 50, words, 0.5f, false);
+		const UiInput& in = uiIn();
+		if (in.down & KEY_DOWN) focus = (focus + 1) % 3;
+		if (in.down & KEY_UP) focus = (focus + 2) % 3;
+		for (int i = 0; i < 3; i++)
+			if (uiButton(20, 98 + i * 46, 280, 38, ways[i], focus == i) && b < 0)
+				b = i;
+	}
+	if (b == 0)
 	{
 		openScreen(SCR_CLASS_QUIZ);
 		quizIndex = 0;
@@ -25,9 +39,9 @@ void Session::drawClassMethod()
 		if (!w.game.quiz.empty())
 			say(-1, w.game.quiz[0].sound, "");
 	}
-	else if (uiButton(20, 144, 280, 38, w.game.gmst("sclasschoicemenu2", "Pick from the class list"), focus == 1))
+	else if (b == 1)
 		openScreen(SCR_CLASS_LIST);
-	else if (uiButton(20, 190, 280, 38, w.game.gmst("sclasschoicemenu3", "Create a custom class"), focus == 2))
+	else if (b == 2)
 	{
 		openScreen(SCR_CLASS_CREATE);
 		classPicking = -1;
@@ -67,6 +81,28 @@ void Session::drawClassList()
 			classes.push_back(&c);
 			rows.push_back(c.name);
 		}
+	if (wideScreen())
+	{
+		namespace B = Brand;
+		B::heading("Choose your class", "");
+		std::vector<B::Row> wide;
+		for (auto& r : rows)
+			wide.push_back({ r });
+		const int chosen = B::rows(list, 24, 72, 250, 420, 38, wide, true);
+		const ClassDef* on = classes[std::max(0, std::min(list.selected, (int)classes.size() - 1))];
+		wideClassCard(*on, 300, 72, B::kW - 24 - 300, 420);
+		B::hints({ { B::CROSS, w.game.gmst("sok", "OK") }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
+		if (chosen >= 0)
+		{
+			w.stats.cls = on->id;
+			w.recomputeStats();
+			logf("chargen: class %s", on->id.c_str());
+			closeScreen();
+		}
+		else if (uiIn().down & KEY_B)
+			openScreen(SCR_CLASS_METHOD);
+		return;
+	}
 	int pick = uiList(list, 4, 24, 116, 212, rows);
 	const ClassDef* c = classes[list.selected < (int)classes.size() ? list.selected : 0];
 	classModal(*this, *c);
@@ -125,18 +161,22 @@ void Session::drawClassQuiz()
 	header("Question " + std::to_string(quizIndex + 1) + " of " + std::to_string(w.game.quiz.size()));
 	// The question and its three answers; most are taller than the screen, so the page scrolls (drag it, or the
 	// circle pad), and the D-pad's choice is scrolled into view
-	const float top = 22.0f, bottom = 240.0f;
-	std::vector<std::string> ql = uiWrap(q.question, 300, 0.45f);
-	float lh = uiLineHeight(0.45f), lha = uiLineHeight(0.42f);
+	const bool wide = wideScreen();
+	const float left = wide ? 120.0f : 0.0f, across = wide ? 720.0f : 320.0f;
+	const float top = wide ? 72.0f : 22.0f, bottom = wide ? 490.0f : 240.0f, qs = wide ? 0.84f : 0.45f, as = wide ? 0.74f : 0.42f, pad = wide ? 9.0f : 3.0f;
+	if (wide)
+		Brand::heading("Question " + std::to_string(quizIndex + 1) + " of " + std::to_string(w.game.quiz.size()), "");
+	std::vector<std::string> ql = uiWrap(q.question, across - 20, qs);
+	float lh = uiLineHeight(qs), lha = uiLineHeight(as);
 	std::vector<std::string> al[3];
 	float ay[3], ah[3];
-	float content = 4 + ql.size() * lh + 4;
+	float content = 4 + ql.size() * lh + (wide ? 16 : 4);
 	for (int a = 0; a < 3; a++)
 	{
-		al[a] = uiWrap(q.answers[a], 288, 0.42f);
+		al[a] = uiWrap(q.answers[a], across - 32, as);
 		ay[a] = content;
-		ah[a] = al[a].size() * lha + 6;
-		content += ah[a] + 4;
+		ah[a] = al[a].size() * lha + 2 * pad;
+		content += ah[a] + (wide ? 10 : 4);
 	}
 	const UiInput& in = uiIn();
 	bool moved = in.down & (KEY_DOWN | KEY_UP);
@@ -150,25 +190,27 @@ void Session::drawClassQuiz()
 		sc = fminf(fmaxf(sc, ay[focus] + ah[focus] - (bottom - top) + 2), ay[focus] - 2);
 	sc = fmaxf(0.0f, fminf(sc, fmaxf(0.0f, content - (bottom - top))));
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - bottom), 0, (u32)(240 - top), 320);
+	C2D_Clip(left, top, across, bottom - top);
 	float y0 = top - sc;
 	for (size_t i = 0; i < ql.size(); i++)
-		uiText(10, y0 + 4 + i * lh, 0.45f, col::header, ql[i]);
+		uiText(left + 10, y0 + 4 + i * lh, qs, col::header, ql[i]);
 	int answer = -1;
 	for (int a = 0; a < 3; a++)
 	{
 		float y = y0 + ay[a], h = ah[a];
-		uiRect(4, y, 312, h, a == focus ? col::border : col::textDim);
-		uiRect(5, y + 1, 310, h - 2, a == focus ? col::select : col::panelLight);
+		uiRect(left + 4, y, across - 8, h, a == focus ? col::border : col::textDim);
+		uiRect(left + 5, y + 1, across - 10, h - 2, a == focus ? col::select : col::panelLight);
 		for (size_t i = 0; i < al[a].size(); i++)
-			uiText(12, y + 3 + i * lha, 0.42f, col::text, al[a][i]);
-		if (uiHit(4, fmaxf(y, top), 312, fminf(y + h, bottom) - fmaxf(y, top)))
+			uiText(left + 12, y + pad + i * lha, as, col::text, al[a][i]);
+		if (uiHit(left + 4, fmaxf(y, top), across - 8, fminf(y + h, bottom) - fmaxf(y, top)))
 			answer = a;
 		if (a == focus)
 			quizBottom = y + h;
 	}
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+	C2D_ClipOff();
+	if (wide)
+		Brand::hints({ { Brand::CROSS, "Answer" } });
 	if (in.down & KEY_A)
 		answer = focus;
 	if (answer >= 0)
@@ -193,6 +235,23 @@ void Session::drawClassResult()
 	if (!c)
 	{
 		openScreen(SCR_CLASS_LIST);
+		return;
+	}
+	if (wideScreen())
+	{
+		namespace B = Brand;
+		B::heading("Your personality and past reflect a " + c->name, "");
+		wideClassCard(*c, 130, 72, 700, 420);
+		B::hints({ { B::CROSS, w.game.gmst("sok", "OK") }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
+		if (uiIn().down & KEY_A)
+		{
+			w.stats.cls = c->id;
+			w.recomputeStats();
+			logf("chargen: class %s (questions)", c->id.c_str());
+			closeScreen();
+		}
+		else if (uiIn().down & KEY_B)
+			openScreen(SCR_CLASS_METHOD);
 		return;
 	}
 	classModal(*this, *c, "Your personality and past reflect a:");
@@ -250,12 +309,223 @@ static int& classSkill(ClassDef& c, int field)
 	return field < CF_MINOR0 ? c.major[field - CF_MAJOR0] : c.minor[field - CF_MINOR0];
 }
 
+// A field given what was chosen for it; a skill or an attribute another field holds swaps with it
+void Session::classFieldSet(int field, int chosen)
+{
+	ClassDef& c = classDraft;
+	if (field == CF_SPEC)
+		c.specialization = chosen;
+	else if (field == CF_ATTR0 || field == CF_ATTR1)
+	{
+		int& mine = c.attributes[field - CF_ATTR0];
+		int& other = c.attributes[CF_ATTR1 - field];
+		if (other == chosen)
+			other = mine;
+		mine = chosen;
+	}
+	else
+	{
+		int& mine = classSkill(c, field);
+		for (int f = CF_MAJOR0; f < CF_DESC; f++)
+			if (f != field && classSkill(c, f) == chosen)
+			{
+				classSkill(c, f) = mine;
+				break;
+			}
+		mine = chosen;
+	}
+}
+
+void Session::classFieldOpen(int hit)
+{
+	ClassDef& c = classDraft;
+	classPicking = hit;
+	scroll = UiScroll();
+	// the list opens on what the field holds
+	int now = hit == CF_SPEC ? c.specialization : hit <= CF_ATTR1 ? c.attributes[hit - CF_ATTR0] : classSkill(c, hit);
+	classPickCursor = 0;
+	if (hit == CF_SPEC)
+		classPickCursor = now;
+	else if (hit <= CF_ATTR1)
+		classPickCursor = (now / 4) * 16 + now % 4;
+	else if (now >= 0 && now < (int)w.game.skills.size())
+	{
+		int spec = w.game.skills[now].specialization, row = 0;
+		for (int k = 0; k < now; k++)
+			row += w.game.skills[k].specialization == spec;
+		classPickCursor = spec * 16 + row;
+		// (scrolled to show it)
+		scroll.scroll = std::max(0.0f, row * kSkillPickStep + kSkillPickRowH - (kSkillPickBottom - kSkillPickTop));
+	}
+}
+
+void Session::classAccept()
+{
+	ClassDef& c = classDraft;
+	c.id = kCustomClassId;
+	c.playable = true;
+	w.stats.customClass = c;
+	w.stats.cls = c.id;
+	w.recomputeStats();
+	logf("chargen: class %s (created: %s; %s, %s; major %s %s %s %s %s; minor %s %s %s %s %s)", c.name.c_str(),
+		specName(w, c.specialization).c_str(), attrName(w, c.attributes[0]).c_str(), attrName(w, c.attributes[1]).c_str(),
+		skillName(w, c.major[0]).c_str(), skillName(w, c.major[1]).c_str(), skillName(w, c.major[2]).c_str(),
+		skillName(w, c.major[3]).c_str(), skillName(w, c.major[4]).c_str(), skillName(w, c.minor[0]).c_str(),
+		skillName(w, c.minor[1]).c_str(), skillName(w, c.minor[2]).c_str(), skillName(w, c.minor[3]).c_str(),
+		skillName(w, c.minor[4]).c_str());
+}
+
+// A class as a card: its picture, its specialization and favored attributes, its skills, what it is
+void Session::wideClassCard(const ClassDef& c, float x, float y, float cw, float ch)
+{
+	namespace B = Brand;
+	B::plate(x, y, cw, ch, 0.66f);
+	uiRect(x, y, cw, 1, B::fade(B::kBronze, 0.8f));
+	auto art = w.game.art.levelup.find(lower(c.id));
+	if (art != w.game.art.levelup.end() && art->second.h > 0)
+	{
+		const float ah = 150, aw = art->second.w * ah / art->second.h;
+		uiArt(art->second.file, art->second.w, art->second.h, x + cw - 16 - aw, y + 16, aw, ah);
+	}
+	B::text(x + 16, y + 14, 1.0f, B::kBone, c.name);
+	B::text(x + 16, y + 54, 0.66f, B::kGold, w.game.gmstLabel("sspecialization", "Specialization"));
+	B::text(x + 16, y + 75, 0.70f, B::kBone, specName(w, c.specialization));
+	B::text(x + 16, y + 104, 0.66f, B::kGold, "Favored attributes");
+	B::text(x + 16, y + 125, 0.70f, B::kBone, attrName(w, c.attributes[0]) + ", " + attrName(w, c.attributes[1]));
+	const float half = (cw - 32) / 2;
+	for (int m = 0; m < 2; m++)
+	{
+		const float sx = x + 16 + m * half;
+		B::text(sx, y + 180, 0.66f, B::kGold, m ? w.game.gmstLabel("sskillclassminor", "Minor Skills") : w.game.gmstLabel("sskillclassmajor", "Major Skills"));
+		for (int i = 0; i < 5; i++)
+			B::text(sx, y + 203 + i * 22, 0.68f, B::kBone, skillName(w, m ? c.minor[i] : c.major[i]));
+	}
+	float ty = y + 326;
+	for (auto& l : uiWrap(c.desc, cw - 32, 0.60f))
+	{
+		if (ty + uiLineHeight(0.60f) > y + ch)
+			break;
+		B::text(x + 16, ty, 0.60f, B::kAsh, l);
+		ty += uiLineHeight(0.60f);
+	}
+}
+
+// The Vita's: the fields as one list, each opening its choices over it
+void Session::drawWideClassCreate()
+{
+	namespace B = Brand;
+	ClassDef& c = classDraft;
+	const UiInput kept = uiIn();
+	if (classPicking >= 0)
+		uiBlock();
+	B::heading("Create your class", "");
+	auto value = [&](int f) {
+		return f == CF_NAME ? c.name : f == CF_SPEC ? specName(w, c.specialization) : f <= CF_ATTR1 ? attrName(w, c.attributes[f - CF_ATTR0])
+			: f < CF_DESC ? skillName(w, classSkill(c, f)) : c.desc.empty() ? "None" : c.desc.substr(0, 34) + (c.desc.size() > 34 ? "..." : "");
+	};
+	std::vector<B::Row> rows;
+	for (int f = CF_NAME; f <= CF_DESC; f++)
+		rows.push_back({ f == CF_NAME ? w.game.gmstLabel("sname", "Name") : f == CF_SPEC ? w.game.gmstLabel("sspecialization", "Specialization")
+			: f <= CF_ATTR1 ? "Favored attribute " + std::to_string(f - CF_ATTR0 + 1) : f < CF_MINOR0 ? "Major skill " + std::to_string(f - CF_MAJOR0 + 1)
+			: f < CF_DESC ? "Minor skill " + std::to_string(f - CF_MINOR0 + 1) : w.game.gmstLabel("screateclassmenu1", "Class Description"), value(f) });
+	const int pick = B::rows(list, 150, 70, 660, 424, 28, rows, true);
+	B::hints({ { B::CROSS, "Change" }, { B::TRIANGLE, w.game.gmst("sok", "OK") }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
+	if (classPicking < 0)
+	{
+		const UiInput& in = uiIn();
+		if (pick == CF_NAME || pick == CF_DESC)
+			wantText = pick == CF_NAME ? TEXT_CLASSNAME : TEXT_CLASSDESC;
+		else if (pick >= 0)
+			classFieldOpen(pick);
+		else if (in.down & KEY_X)
+		{
+			classAccept();
+			closeScreen();
+		}
+		else if (in.down & KEY_B)
+			openScreen(SCR_CLASS_METHOD);
+		if (pick >= 0)
+			playSound(-1, "Menu Click");
+		return;
+	}
+	// ---- the choices, in columns (the skills by specialization)
+	uiRestore(kept);
+	const UiInput& in = uiIn();
+	std::vector<std::vector<int>> cols;
+	const bool skills = classPicking > CF_ATTR1;
+	if (classPicking == CF_SPEC)
+		cols = { { 0, 1, 2 } };
+	else if (!skills)
+		cols = { { 0, 1, 2, 3 }, { 4, 5, 6, 7 } };
+	else
+	{
+		cols.resize(3);
+		for (int k = 0; k < 27 && k < (int)w.game.skills.size(); k++)
+			if (w.game.skills[k].specialization >= 0 && w.game.skills[k].specialization < 3)
+				cols[w.game.skills[k].specialization].push_back(k);
+	}
+	const int nc = (int)cols.size();
+	int cc = std::max(0, std::min(classPickCursor / 16, nc - 1)), cr = classPickCursor % 16;
+	if (in.down & KEY_DOWN) cr++;
+	if (in.down & KEY_UP) cr--;
+	if (in.down & KEY_RIGHT) cc = (cc + 1) % nc;
+	if (in.down & KEY_LEFT) cc = (cc + nc - 1) % nc;
+	cr = std::max(0, std::min(cr, (int)cols[cc].size() - 1));
+	size_t most = 0;
+	for (auto& v : cols)
+		most = std::max(most, v.size());
+	const float colW = 250, rowH = 36, bw = nc * colW + 40, bh = 64 + (skills ? 28 : 0) + most * rowH + 20, x = (B::kW - bw) / 2, y = (B::kFoot - bh) / 2 + 4;
+	uiRect(0, 0, B::kW, B::kH, B::fade(B::kNight, 0.66f));
+	uiRect(x, y, bw, bh, B::kNight);
+	uiFrame(x, y, bw, bh, "menu_thin_border", col::border);
+	B::text(B::kW / 2, y + 14, 0.86f, B::kBone, classPicking == CF_SPEC ? w.game.gmstLabel("sspecializationmenu1", "Choose a Specialization")
+		: skills ? w.game.gmstLabel("sskillsmenu1", "Choose a Skill") : w.game.gmstLabel("sattributesmenu1", "Choose an Attribute"), 0);
+	const int now = classPicking == CF_SPEC ? c.specialization : skills ? classSkill(c, classPicking) : c.attributes[classPicking - CF_ATTR0];
+	int chosen = in.down & KEY_A ? cols[cc][cr] : -1;
+	for (int i = 0; i < nc; i++)
+	{
+		const float cx = x + 20 + i * colW, top = y + 56 + (skills ? 28 : 0);
+		if (skills)
+			B::text(cx + colW / 2, y + 54, 0.68f, B::kGold, specName(w, i), 0);
+		for (int r = 0; r < (int)cols[i].size(); r++)
+		{
+			const int v = cols[i][r];
+			const bool on = i == cc && r == cr;
+			if (B::choice(cx + 4, top + r * rowH, colW - 8, rowH - 4, classPicking == CF_SPEC ? specName(w, v) : skills ? skillName(w, v) : attrName(w, v), "", on))
+			{
+				if (on)
+					chosen = v;
+				cc = i, cr = r;
+			}
+			if (v == now)
+				uiDisc(cx + colW - 16, top + r * rowH + rowH / 2 - 2, 4, B::kGold);
+		}
+	}
+	classPickCursor = cc * 16 + cr;
+	B::hints({ { B::CROSS, "Choose" }, { B::CIRCLE, w.game.gmst("scancel", "Cancel") } });
+	if (chosen >= 0)
+	{
+		logf("chargen: class field %d = %d", classPicking, chosen);
+		classFieldSet(classPicking, chosen);
+	}
+	if (chosen >= 0 || (in.down & KEY_B))
+	{
+		playSound(-1, "Menu Click");
+		classPicking = -1;
+	}
+}
+
 void Session::drawClassCreate()
 {
 	if (!classDraftReady)
 	{
 		classDraft = !w.stats.customClass.id.empty() ? w.stats.customClass : defaultCustomClass(w);
 		classDraftReady = true;
+	}
+	if (wideScreen())
+	{
+		drawWideClassCreate();
+		return;
 	}
 	ClassDef& c = classDraft;
 	const UiInput& in = uiIn();
@@ -347,7 +617,7 @@ void Session::drawClassCreate()
 			for (int ci = 0; ci < nc; ci++)
 				uiTextCentered(4 + ci * (colW + 4) + colW / 2, 40, 0.42f, col::header, colTitle[ci]);
 			C2D_Flush();
-			C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - bottom), 0, (u32)(240 - top), 320);
+			C2D_Clip(0, top, 320, bottom - top);
 		}
 		// a tap only picks out a choice (lit); OK takes it. (A tap on a row scrolled out of the area picks nothing)
 		bool tapIn = in.tapped && in.tapY >= top && in.tapY < bottom;
@@ -374,7 +644,7 @@ void Session::drawClassCreate()
 		if (skills)
 		{
 			C2D_Flush();
-			C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+			C2D_ClipOff();
 		}
 		classPickCursor = cc * 16 + cr;
 		if (!help.empty())
@@ -388,27 +658,7 @@ void Session::drawClassCreate()
 		if (chosen >= 0)
 		{
 			playSound(-1, "Menu Click");
-			if (classPicking == CF_SPEC)
-				c.specialization = chosen;
-			else if (classPicking == CF_ATTR0 || classPicking == CF_ATTR1)
-			{
-				int& mine = c.attributes[classPicking - CF_ATTR0];
-				int& other = c.attributes[CF_ATTR1 - classPicking];
-				if (other == chosen)
-					other = mine;
-				mine = chosen;
-			}
-			else
-			{
-				int& mine = classSkill(c, classPicking);
-				for (int f = CF_MAJOR0; f < CF_DESC; f++)
-					if (f != classPicking && classSkill(c, f) == chosen)
-					{
-						classSkill(c, f) = mine;
-						break;
-					}
-				mine = chosen;
-			}
+			classFieldSet(classPicking, chosen);
 			logf("chargen: class field %d = %s", classPicking, label(chosen).c_str());
 			classPicking = -1;
 		}
@@ -472,40 +722,13 @@ void Session::drawClassCreate()
 	else if (hit >= CF_SPEC && hit < CF_DESC)
 	{
 		playSound(-1, "Menu Click");
-		classPicking = hit;
-		scroll = UiScroll();
-		// the list opens on what the field holds
-		int now = hit == CF_SPEC ? c.specialization : hit <= CF_ATTR1 ? c.attributes[hit - CF_ATTR0] : classSkill(c, hit);
-		classPickCursor = 0;
-		if (hit == CF_SPEC)
-			classPickCursor = now;
-		else if (hit <= CF_ATTR1)
-			classPickCursor = (now / 4) * 16 + now % 4;
-		else if (now >= 0 && now < (int)w.game.skills.size())
-		{
-			int spec = w.game.skills[now].specialization, row = 0;
-			for (int k = 0; k < now; k++)
-				row += w.game.skills[k].specialization == spec;
-			classPickCursor = spec * 16 + row;
-			// (scrolled to show it)
-			scroll.scroll = std::max(0.0f, row * kSkillPickStep + kSkillPickRowH - (kSkillPickBottom - kSkillPickTop));
-		}
+		classFieldOpen(hit);
 	}
 	else if (hit == CF_BACK || (in.down & KEY_B))
 		openScreen(SCR_CLASS_METHOD);
 	else if (hit == CF_OK)
 	{
-		c.id = kCustomClassId;
-		c.playable = true;
-		w.stats.customClass = c;
-		w.stats.cls = c.id;
-		w.recomputeStats();
-		logf("chargen: class %s (created: %s; %s, %s; major %s %s %s %s %s; minor %s %s %s %s %s)", c.name.c_str(),
-			specName(w, c.specialization).c_str(), attrName(w, c.attributes[0]).c_str(), attrName(w, c.attributes[1]).c_str(),
-			skillName(w, c.major[0]).c_str(), skillName(w, c.major[1]).c_str(), skillName(w, c.major[2]).c_str(),
-			skillName(w, c.major[3]).c_str(), skillName(w, c.major[4]).c_str(), skillName(w, c.minor[0]).c_str(),
-			skillName(w, c.minor[1]).c_str(), skillName(w, c.minor[2]).c_str(), skillName(w, c.minor[3]).c_str(),
-			skillName(w, c.minor[4]).c_str());
+		classAccept();
 		closeScreen();
 	}
 }

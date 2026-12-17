@@ -37,8 +37,9 @@ extern float g_profParts[PROF_COUNT];
 #include "mwgui/console.hpp"
 
 // (Skyrim was named Xbox: settings.txt still says controls=xbox for it, so a choice saved before the name changed holds)
-enum { CONTROLS_SKYRIM = 0, CONTROLS_CLASSIC = 1, CONTROLS_GOLDENEYE = 2, CONTROLS_STYLUS = 3 };
-extern int g_controlLayout;   // button layout (settings.txt controls=xbox|classic|goldeneye|stylus)
+enum { CONTROLS_SKYRIM = 0, CONTROLS_CLASSIC = 1, CONTROLS_GOLDENEYE = 2, CONTROLS_STYLUS = 3, CONTROLS_VITA = 4 };
+extern int g_controlLayout;   // button layout: the Vita's own (mwinput/bindings.hpp); the others are the scripted tests'
+inline bool vitaControls() { return g_controlLayout == CONTROLS_VITA; }
 // The Classic layout on a console without the C-stick, ZL and ZR (an Old 3DS whose Circle Pad Pro, if any, is unused):
 // GoldenEye's pad and D-pad under Classic's buttons (mwinput/inputmanagerimp.cpp)
 bool classicOldPad();

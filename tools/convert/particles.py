@@ -92,9 +92,10 @@ def color_at(keys, f, default):
     return np.array([np.interp(f, times, cols[:, j]) for j in range(4)])
 
 
-def simulate(spray, duration, fps=20, seed=1, emitter_track=None):
+def simulate(spray, duration, fps=20, seed=1, emitter_track=None, period=0.0):
     """Frames fps a second over duration: each a list of (pos[3] root space, half size, rgba[4]) for the live
-    particles. emitter_track(t) -> 4x4 overrides the emitter's rest matrix (a bolt's emitter moving)."""
+    particles. emitter_track(t) -> 4x4 overrides the emitter's rest matrix (a bolt's emitter moving). period: the same
+    particles are born again every so many seconds, so that once the first have died the frames repeat exactly."""
     c, mods = spray["ctrl"], spray["mods"]
     rng = random.Random(seed)
     rate = c["birth_rate"] if c.get("emit_flags", 0) & 1 else \
@@ -113,10 +114,22 @@ def simulate(spray, duration, fps=20, seed=1, emitter_track=None):
     acc = 0.0
     frames, dt = [], 1.0 / SIM_RATE
     steps = int(duration * SIM_RATE) + 1
+    cycle = round(period * SIM_RATE)
+    births = []
+    if cycle:
+        # (a whole number of them a round, no more than the spray may have alive)
+        life = max(1e-6, c["lifetime"] + c.get("lifetime_var", 0.0) / 2)
+        born = max(1, min(round(rate * period), int(quota * period / life)))
+        births = [k * cycle // born for k in range(born)]
     for i in range(steps):
         t = i * dt
         if c["emit_start"] <= t < c["emit_stop"]:
-            acc += rate * dt
+            if cycle:
+                if i % cycle == 0:
+                    rng = random.Random(seed)
+                acc = float(births.count(i % cycle))
+            else:
+                acc += rate * dt
             em = emitter_track(t) if emitter_track else spray["emitter"]
             while acc >= 1.0:
                 acc -= 1.0
@@ -354,7 +367,7 @@ def path_meshes(arch, nif, ss, sims, fps):
 def prototype(model, static_id, out_dir, fps=20, duration=1.25):
     """The flipbook and baked-path versions of one spell visual, written as pieces '<piece>_flip' / '<piece>_path'
     into <out>/fp and listed in game_firstperson.json as '<static>#flip' / '#path' (picked at run time with the
-    MW3DS_PFX setting, native test build)."""
+    VITAWIND_PFX setting, native test build)."""
     import json, struct, zlib
     from pathlib import Path
     from firstperson import write_piece
@@ -495,7 +508,7 @@ def sprite_meshes(arch, nif, ss, duration, still=False, light=None):
 
 def prototype_sprites(model, static_id, out_dir):
     """A spell visual with its particle sprays as sprites from particle records and its other shapes as they are:
-    piece '<piece>_spr', listed as '<static>#spr' (MW3DS_PFX=spr)."""
+    piece '<piece>_spr', listed as '<static>#spr' (VITAWIND_PFX=spr)."""
     import json, struct, zlib
     from pathlib import Path
     import textures
@@ -548,6 +561,8 @@ def ensure_textures(arch, ts, meshes):
     import io, json
     import textures
     from PIL import Image
+    if textures.vita.VITA:
+        return                       # (the Vita reads every piece's picture from Data Files itself)
     want = dict(ts.req)
     cache = json.loads(textures.CACHE.read_text()) if textures.CACHE.exists() else {}
     names = {m["tex"] for m in meshes if m.get("tex")}
@@ -624,8 +639,30 @@ def loop_flipbook(arch, nif, block):
     else:
         half = (y1 - y0) / want / 2
         x0, x1 = -half, half
+    # The frames drawn repeat exactly (the last stretch of a run doesn't lead into its start: a chimney's smoke jumped every
+    # second and a third), in the bounds the run gave: the cells' quads have those. Twice as sharp on the Vita
+    from textures import vita
+    if vita.VITA:
+        cw, ch = cw * 2, ch * 2
+    local["ctrl"] = dict(local["ctrl"], emit_stop=1e9)
+    frames = simulate(local, math.ceil(total / span) * span + span, LOOP_FPS, period=span)
+    loop = [[(p - origin, size, rgba) for p, size, rgba in live] for live in frames[-LOOP_FRAMES:]]
     imgs = render_group([(loop, particle_image(arch, nif, sp))], sp["additive"], (x0, y0, x1, y1), cw / (x1 - x0))
-    imgs = [im.resize((cw, ch), Image.BOX) for im in imgs]
+
+    # (a particle that reaches past those bounds fades out there rather than being cut off)
+    def edge(n):
+        k = np.arange(n)
+        return np.clip((np.minimum(k, k[::-1]) + 0.5) / (n * 0.06), 0.0, 1.0)
+    soft = edge(ch)[:, None] * edge(cw)[None, :]
+
+    def softened(im):
+        px = np.asarray(im.resize((cw, ch), Image.BOX).convert("RGBA")).astype(float)
+        if sp["additive"]:
+            px[..., :3] *= soft[..., None]
+        else:
+            px[..., 3] *= soft
+        return Image.fromarray(np.round(px).astype(np.uint8), "RGBA")
+    imgs = [softened(im) for im in imgs]
     rows = -(-LOOP_FRAMES // LOOP_COLS)
     sheet = Image.new("RGBA", (cw * LOOP_COLS, ch * rows), (0, 0, 0, 0 if not sp["additive"] else 255))
     for i, im in enumerate(imgs):

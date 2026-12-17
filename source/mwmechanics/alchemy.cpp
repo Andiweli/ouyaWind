@@ -178,7 +178,7 @@ bool Session::brewPotion()
 		key += std::to_string(e.effect) + "_" + std::to_string(e.skill) + "_" + std::to_string(e.attribute) + "_"
 			+ std::to_string(e.min) + "_" + std::to_string(e.duration) + "_";
 	unsigned h = std::hash<std::string>()(key) % 1000000;
-	potion.id = "mw3ds_potion_" + std::to_string(h);
+	potion.id = "vwind_potion_" + std::to_string(h);
 	w.game.madePotionLook(potion);
 	if (!w.game.object(potion.id))
 	{

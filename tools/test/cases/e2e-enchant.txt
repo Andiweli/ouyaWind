@@ -83,7 +83,7 @@
 0.1 0 0 0 0 EXPECT:count:sc_fphyggisgemfeeder:eq:0
 # 5. Recharged from the second rat's soul, Enchant fortified first: the gem goes, the claymore has charge again (the
 # soul x the roll / the chance)
-0.3 0 0 0 0 CAST:mw3ds_test_fortifyenchant
+0.3 0 0 0 0 CAST:vwind_test_fortifyenchant
 1.5 0 0 0
 0.1 0 0 0 0 EXPECT:skill:enchant:ge:100
 0.3 0 0 0 0 RECHARGEMADE

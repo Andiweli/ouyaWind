@@ -12,7 +12,9 @@
 #include <cstring>
 
 #include "mwsound/soundmanagerimp.hpp"
+#include "mwgui/brand.hpp"
 #include "platform/linear.hpp"
+#include "platform/movieplayer.hpp"
 #include "components/debug/debuglog.hpp"
 #include <malloc.h>
 
@@ -27,6 +29,15 @@ bool Session::playMovie(const std::string& name)
 			ch = '_';
 	stopMovie();
 	char path[256];
+	snprintf(path, sizeof(path), "%s/movies/%s.mp4", w.dataDir, stem.c_str());
+	struct stat mp4;
+	if (!testNoMovies && stat(path, &mp4) == 0 && movieOpen(path))
+	{
+		movieSystem = true;
+		audioMusicPlay({}, 0.0f);             // (its sound is in the file, on a port of its own)
+		logf("movie: %s", path);
+		return true;
+	}
 	snprintf(path, sizeof(path), "%s/movies/%s.mwv", w.dataDir, stem.c_str());
 	FILE* f = testNoMovies ? nullptr : fopen(path, "rb");
 	if (!f)
@@ -60,6 +71,12 @@ bool Session::playMovie(const std::string& name)
 
 void Session::movieUpdate(float dt)
 {
+	if (movieSystem)
+	{
+		if (!movieGoes())
+			stopMovie();
+		return;
+	}
 	if (!movieFile)
 		return;
 	movieTime += dt;
@@ -105,6 +122,18 @@ void Session::movieUpdate(float dt)
 
 void Session::movieDraw()
 {
+	if (movieSystem)
+	{
+		// on the whole display, as large as its shape allows
+		if (C3D_Tex* t = moviePicture())
+		{
+			const Tex3DS_SubTexture sub = { t->width, t->height, 0.0f, 1.0f, 1.0f, 0.0f };
+			C2D_Image img = { t, &sub };
+			const float k = fminf(Brand::kW / t->width, Brand::kH / t->height);
+			C2D_DrawImageAt(img, (Brand::kW - t->width * k) / 2, (Brand::kH - t->height * k) / 2, 0.5f, nullptr, k, k);
+		}
+		return;
+	}
 	if (!movieTexOk || !movieW || !movieH)
 		return;
 	Tex3DS_SubTexture sub = { (u16)movieW, (u16)movieH, 0.0f, 1.0f, (float)movieW / movieTex.width,
@@ -116,6 +145,12 @@ void Session::movieDraw()
 
 void Session::stopMovie()
 {
+	if (movieSystem)
+	{
+		movieSystem = false;
+		movieClose();
+		playMusic(false);
+	}
 	if (movieFile)
 	{
 		fclose(movieFile);

@@ -6,7 +6,7 @@ cavern, the logos. Bink is decoded with ffmpeg (the imageio-ffmpeg package bring
   data/music/movie_<name>.snd   its sound, as the other music (DSP-ADPCM 'SND3', mono)
 game.json "movies": {"mw_intro": {"file": ..., "sound": ...}, ...}
 
-  python tools/convert/movies.py        (MW3DS_OUT picks the data folder)
+  python tools/convert/movies.py        (VITAWIND_OUT picks the data folder)
 """
 import audioop
 import io

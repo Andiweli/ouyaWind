@@ -1,5 +1,6 @@
 // The buttons, the pads and the gyroscope as the player's input (mwinput/inputmanagerimp.hpp)
-#include <3ds.h>
+#include "platform/sys.hpp"
+#include "platform/pad.hpp"
 #include <citro2d.h>
 #include <citro3d.h>
 #include <cmath>
@@ -12,22 +13,12 @@
 #include "components/debug/debuglog.hpp"
 #include "mwbase/session.hpp"
 #include "mwinput/inputmanagerimp.hpp"
-
-#ifdef __3DS__
-// The Circle Pad Pro on an Old 3DS: its ZL / ZR reach the buttons only through the ir:rst service, which libctru folds
-// into hidKeysHeld / Down / Up on a New 3DS alone (its weak hidShouldUseIrrst, replaced here). On both consoles now:
-// every layout reads ZL / ZR, and the second stick (hidCstickRead), from the Circle Pad Pro as from a New 3DS
-extern "C" bool hidShouldUseIrrst(void)
-{
-	return true;
-}
-#endif
+#include "mwinput/bindings.hpp"
 
 // The C-stick up / down for the menus' text panes: -1 (up) to 1 (down), nothing inside the dead zone
 float readStickScroll()
 {
-	circlePosition cs;
-	hidCstickRead(&cs);
+	PadStick cs = padRightStick();
 	float x, y;
 	stickAxes(cs.dx, cs.dy, stickZone(), x, y);
 	return -y;
@@ -36,8 +27,7 @@ float readStickScroll()
 // The C-stick left / right: -1 to 1, nothing inside the dead zone
 float readStickTurn()
 {
-	circlePosition cs;
-	hidCstickRead(&cs);
+	PadStick cs = padRightStick();
 	float x, y;
 	stickAxes(cs.dx, cs.dy, stickZone(), x, y);
 	return x;
@@ -203,23 +193,18 @@ void gyroStop()
 {
 	if (!s_gyroOn)
 		return;
-	HIDUSER_DisableGyroscope();
-	HIDUSER_DisableAccelerometer();
+	padMotionStop();
 	s_gyroOn = false;
 }
 
 static void gyroInput(PlayerInput& in)
 {
-	static float toDps = 0.0f;
 	if ((g_gyroAim > 0) != s_gyroOn)
 	{
 		if (g_gyroAim > 0)
 		{
 			s_gyroOn = true;
-			HIDUSER_EnableGyroscope();
-			HIDUSER_EnableAccelerometer();
-			if (R_FAILED(HIDUSER_GetGyroscopeRawToDpsCoefficient(&toDps)))
-				toDps = 0.0f;
+			padMotionStart();
 		}
 		else
 			gyroStop();
@@ -227,14 +212,14 @@ static void gyroInput(PlayerInput& in)
 	if (!s_gyroOn)
 		return;
 	const float kSoft = 1.0f;
-	angularRate r;
-	hidGyroRead(&r);
-	float ax = gyroRawToDps(r.x, toDps), ay = gyroRawToDps(r.y, toDps), az = gyroRawToDps(r.z, toDps);
+	float dps[3];
+	padGyroDps(dps);
+	float ax = dps[0], ay = dps[1], az = dps[2];
 	// The sensor's resting offset taken off (GyroRest)
 	static GyroRest rest;
 	static u64 last = 0, logged = 0;
 	static bool firstCal = true, asked = false;  // (once as the sensor starts: kept only if the console lay still)
-	u64 now = osGetTime();
+	u64 now = sysTimeMs();
 	float rate[3] = { ax, ay, az };
 	if (g_gyroCalibrate || firstCal)
 	{
@@ -244,11 +229,9 @@ static void gyroInput(PlayerInput& in)
 	}
 	// Gravity from the accelerometer, steadied over a few frames (GyroRest learns the up / down offset by it)
 	static float grav[3] = { 0.0f, -512.0f, 0.0f };
-	accelVector acc;
-	hidAccelRead(&acc);
-	if (acc.x || acc.y || acc.z)
+	float a[3];
+	if (padAccel(a) && (a[0] != 0.0f || a[1] != 0.0f || a[2] != 0.0f))
 	{
-		const float a[3] = { (float)acc.x, (float)acc.y, (float)acc.z };
 		for (int k = 0; k < 3; k++)
 			grav[k] += (a[k] - grav[k]) * 0.1f;
 	}
@@ -277,8 +260,7 @@ static void gyroInput(PlayerInput& in)
 	if (++logFrames >= 30 && (fabsf(rate[0]) > 10.0f || fabsf(rate[1]) > 10.0f || fabsf(rate[2]) > 10.0f))
 	{
 		logFrames = 0;
-		logf("gyro: x %.0f y %.0f z %.0f dps (raw %d %d %d, coefficient %.3f), gravity %.0f %.0f %.0f", rate[0], rate[1],
-			rate[2], r.x, r.y, r.z, toDps, grav[0], grav[1], grav[2]);
+		logf("gyro: x %.0f y %.0f z %.0f dps, gravity %.0f %.0f %.0f", rate[0], rate[1], rate[2], grav[0], grav[1], grav[2]);
 	}
 	// Left / right about the world's up, up / down about the console's left-right axis: player space
 	float yaw, pitch;
@@ -418,9 +400,7 @@ void stylusLook(UiInput& ui, PlayerInput& in, bool inPlay)
 //   GoldenEye: see goldenEyeInput
 PlayerInput readInput(u32 held, u32 down, u32 up, float dt)
 {
-	circlePosition cp, cs;
-	hidCircleRead(&cp);
-	hidCstickRead(&cs);
+	PadStick cp = padLeftStick(), cs = padRightStick();
 	PlayerInput in = {};
 	// (both sticks past a round dead zone, rescaled from its edge: stickAxes)
 	stickAxes(cp.dx, cp.dy, stickZone(), in.moveX, in.moveY);
@@ -435,6 +415,11 @@ PlayerInput readInput(u32 held, u32 down, u32 up, float dt)
 	{
 		s_proSeen = true;
 		logf("input: Circle Pad Pro in use: the Classic layout reads its stick, ZL and ZR");
+	}
+	if (vitaControls())
+	{
+		bindingsInput(in, held, down, up, dt);
+		return invertLook(in);
 	}
 	if (g_controlLayout == CONTROLS_GOLDENEYE)
 	{

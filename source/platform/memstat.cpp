@@ -1,4 +1,5 @@
 #include "platform/memstat.hpp"
+#include "platform/sys.hpp"
 
 #include <cstdlib>
 #include <malloc.h>
@@ -45,9 +46,30 @@ __attribute__((weak)) bool heapHoles(size_t*)
 	return false;
 }
 
+static size_t s_lately = 0;
+static u64 s_latelyAt = 0;
+
+size_t heapUsedLately()
+{
+	u64 now = sysTimeMs();
+#ifdef __vita__
+	const u64 kOld = 30000;
+#else
+	const u64 kOld = 0;                  // (the PC's is quick to measure, and its tests ask for the number now)
+#endif
+	if (!s_latelyAt || now - s_latelyAt >= kOld)
+	{
+		s_lately = mallinfo().uordblks;
+		s_latelyAt = now;
+	}
+	return s_lately;
+}
+
 size_t heapInUse()
 {
 	size_t used = mallinfo().uordblks, spare = cellArenaSpare();
+	s_lately = used;
+	s_latelyAt = sysTimeMs();
 	return used > spare ? used - spare : 0;
 }
 

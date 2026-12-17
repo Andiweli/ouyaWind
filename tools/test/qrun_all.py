@@ -25,9 +25,9 @@ def main():
     logs.mkdir(parents=True, exist_ok=True)
     # the binary as it is now: rebuilding during the sweep must not change what the batches run
     app = ROOT / "build" / "qrun-app.3dsx"
-    shutil.copy2(ROOT / "mw3ds.3dsx", app)
-    emu = Path(mwtools.get_env("MW3DS_EMU_DIR", "the Azahar folder"))
-    log = emu / "user" / "sdmc" / "3ds" / "mw3ds" / "log.txt"
+    shutil.copy2(ROOT / "vitawind.3dsx", app)
+    emu = Path(mwtools.get_env("VITAWIND_EMU_DIR", "the Azahar folder"))
+    log = emu / "user" / "sdmc" / "data" / "vitawind" / "log.txt"
     for k in range(a.first, a.to + 1):
         name = f"{a.prefix}-{k}"
         run_test.run(name, data="out/world", start="Seyda Neen", wait=2700, pattern="zzzz", app=str(app))

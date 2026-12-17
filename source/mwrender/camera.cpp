@@ -207,9 +207,9 @@ static const float kRetryWaitMax = 30.0f;  // ... and the longest wait before th
 
 void Session::adaptView(float workMs, float frameMs)
 {
-	u64 tick = svcGetSystemTick();
+	u64 tick = sysTick();
 	if (frameMs <= 0.0f)
-		frameMs = adaptTick ? (float)(tick - adaptTick) * 1000.0f / SYSCLOCK_ARM11 : workMs;
+		frameMs = adaptTick ? (float)(tick - adaptTick) * 1000.0f / kSysTickHz : workMs;
 	// (a frame takes at least its work: the GPU's drawing too. On the console the time between frames already holds it;
 	// the PC build's GPU estimate (GPUMODEL:on) shows here only through this)
 	frameMs = fmaxf(frameMs, workMs);
@@ -255,13 +255,34 @@ void Session::adaptView(float workMs, float frameMs)
 		viewWindowMs = 0.0f, viewWindowFrames = 0;
 		return;
 	}
+	// Far detail goes before the view closes in, and comes back for another try after 20 seconds, then 40 ... 320
+	if (viewMode != VIEW_AUTO || g_profile.sceneryCells < 2 || w.scenery.empty())
+		w.sceneryHidden = false, scenerySlowFor = 0.0f;
+	else if (w.sceneryHidden)
+	{
+		if ((sceneryRetryIn -= frameMs / 1000.0f) <= 0.0f)
+			w.sceneryHidden = false;
+	}
+	else
+	{
+		scenerySlowFor = frameCost > g_profile.viewSlowMs ? scenerySlowFor + frameMs / 1000.0f : 0.0f;
+		if (scenerySlowFor > 1.0f)
+		{
+			w.sceneryHidden = true;
+			scenerySlowFor = 0.0f;
+			sceneryRetryIn = sceneryWait;
+			logf("view: far detail off for %.0f s (%.1f ms a frame)", sceneryWait, frameCost);
+			sceneryWait = fminf(320.0f, sceneryWait * 2.0f);
+		}
+		return;                            // (the view stands while it is being tried)
+	}
 	if (g_profile.viewEases)
 	{
 		// (past 34.5 ms between frames is under 29 fps; under 27 ms of work held 29-30 fps on the console)
 		const float minScale = g_profile.viewScaleMin, maxScale = g_profile.viewScaleMax;
-		if (frameCost > 34.5f)
+		if (frameCost > g_profile.viewSlowMs)
 			viewScale = fmaxf(minScale, viewScale - 0.004f);
-		else if (workCost < 27.0f)
+		else if (workCost < g_profile.viewRoomMs)
 			viewScale = fminf(maxScale, viewScale + 0.002f);
 		// The drawn view (viewDrawn): the nearest step once the scale is a whole step away from the one drawn. At the
 		// threshold the scale saws between -0.004 and +0.002 a frame, well inside a step, so the fog stands still; a real

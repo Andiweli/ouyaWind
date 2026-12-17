@@ -2,7 +2,7 @@
 what each did compared: how it moved (the jitter report), when and how it struck or cast, what it did to the player.
 
     python tools/test/playfight.py <fights.txt> [--seeds 1-5] [--out build/playfight] [--pc-only] [--3ds-only]
-                                   [--exe build/native/mw3ds-native.exe] [--data out/world]
+                                   [--exe build/native/vitawind-native.exe] [--data out/world]
                                    [--video] [--video-seed N]
     python tools/test/playfight.py --report <out>            (the report again from the traces already there)
 
@@ -55,7 +55,7 @@ import sidebyside as sbs      # (OpenMW's folders, .env, the window and the log 
 MOD = Path(__file__).resolve().parent / "playfight"
 STICK_RUN = 291.0     # the 3DS player at full stick: units a second (measured)
 OPENMW_WALK = 125.0   # OpenMW's player walking backwards at full, no one hitting them: units a second (measured)
-PF = Path(os.environ.get("MW3DS_PF_DIR") or ROOT / "build" / "openmw-pf")
+PF = Path(os.environ.get("VITAWIND_PF_DIR") or ROOT / "build" / "openmw-pf")
 
 
 def read_fights(path):
@@ -110,14 +110,14 @@ def read_seeds(text):
 
 def write_openmw_setup(fight, seed):
     """build/openmw-pf: the config of sidebyside's, this mod, and fights.lua for one fight."""
-    mw = Path(sbs.env_value("MW3DS_MORROWIND_DIR"))
+    mw = Path(sbs.env_value("VITAWIND_MORROWIND_DIR"))
     data_files = mw / "Data Files"
     data = PF / "data"
     if data.exists():
         shutil.rmtree(data)
     shutil.copytree(MOD, data)
     x, y, z, yaw = fight["at"]
-    (data / "scripts" / "mw3ds_pf" / "fights.lua").write_text(
+    (data / "scripts" / "vwind_pf" / "fights.lua").write_text(
         "return {\n\t{ fighter = %s, px = %s, py = %s, pz = %s, pyaw = %r, dist = %s, seconds = %s, health = %s, retreat = %s,\n"
         "\t  cam = { x = %s, y = %s, z = %s, yaw = %r, pitch = %r, follow = %s } },\n}\n" % (
             sbs.lua_str(fight["fighter"].lower()), x, y, z, math.radians(yaw), fight["dist"], fight["seconds"], fight["health"], min(1.0, fight["retreat"] / OPENMW_WALK),
@@ -137,7 +137,7 @@ def write_openmw_setup(fight, seed):
         f"data={q(data)}",
         "fallback-archive=Morrowind.bsa",
         "content=Morrowind.esm",
-        "content=mw3ds_pf.omwscripts",
+        "content=vwind_pf.omwscripts",
         f"user-data={q(user)}"] + fallbacks + [""]))
     ini = mw / "Morrowind.ini"
     importer = sbs.OPENMW / "openmw-iniimporter.exe"
@@ -194,7 +194,7 @@ def run_openmw(fight, seed, dest, timeout, video=None):
         while time.time() < deadline and not done and proc.poll() is None:
             logs = [f for f in (PF / "openmw.log", user / "openmw.log") if f.exists()]
             if logs:
-                lines = [ln.split("MW3DS-PF", 1)[1].strip() for ln in logs[0].read_text(errors="replace").splitlines() if "MW3DS-PF" in ln]
+                lines = [ln.split("VITAWIND-PF", 1)[1].strip() for ln in logs[0].read_text(errors="replace").splitlines() if "VITAWIND-PF" in ln]
                 done = any(ln == "done" for ln in lines)
                 # (filming from the fight's start: the first line it logs)
                 if video and not cap and any(ln.startswith("begin") for ln in lines):
@@ -265,7 +265,7 @@ def film_3ds(fight, seed, name, exe, data, raw):
     if raw.exists():
         shutil.rmtree(raw)
     cmd = [sys.executable, str(ROOT / "tools" / "test" / "run_test.py"), f"scratch/{name}", "--data", data, "--start", "Seyda Neen",
-           "--native", "--exe", exe or str(ROOT / "build" / "native" / "mw3ds-native.exe"), "--sd",
+           "--native", "--exe", exe or str(ROOT / "build" / "native" / "vitawind-native.exe"), "--sd",
            str((ROOT / "build" / "native-pf" / "sd").relative_to(ROOT)), "--shots", str(raw)]
     subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     pngs = sorted(raw.glob("shot_step_*.png"), key=lambda p: [int(t) for t in re.findall(r"\d+", p.stem)])
@@ -286,7 +286,7 @@ def join_video(raw, pc_video, dest):
 def run_3ds(fights, seeds, out, name, exe, data):
     case = write_case(fights, seeds, name)
     sd = ROOT / "build" / "native-pf" / "sd"
-    exe = exe or str(ROOT / "build" / "native" / "mw3ds-native.exe")
+    exe = exe or str(ROOT / "build" / "native" / "vitawind-native.exe")
     cmd = [sys.executable, str(ROOT / "tools" / "test" / "run_test.py"), f"scratch/{name}", "--data", data,
            "--start", "Seyda Neen", "--native", "--exe", exe, "--sd", str(sd.relative_to(ROOT))]
     print("3ds:", case.relative_to(ROOT))
@@ -294,7 +294,7 @@ def run_3ds(fights, seeds, out, name, exe, data):
     for ln in r.stdout.splitlines():
         if "RESULT" in ln or "FAIL" in ln:
             print("3ds:", ln.strip())
-    log = sd / "3ds" / "mw3ds" / "log.txt"
+    log = sd / "data" / "vitawind" / "log.txt"
     if not log.exists():
         sys.exit(f"playfight: no {log}")
     runs, cur = [], None

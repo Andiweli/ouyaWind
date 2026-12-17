@@ -1,6 +1,6 @@
 // Force-included into every file of the native test build (tools/test/native). Lets the game's own source run
-// headless on the PC: "sdmc:/" paths land in a folder, the POSIX bits Windows lacks are filled in, the 3DS
-// font and heap services are stand-ins.
+// headless on the PC: the console's "ux0:" paths land in a folder, the POSIX bits Windows lacks are filled in, the
+// heap's numbers are stand-ins.
 #pragma once
 #include <cstdio>
 #include <cstdlib>
@@ -9,7 +9,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <dirent.h>
-#include <malloc.h>
+#include "malloc.h"          // (the host's, else nothing: stub/malloc.h)
 #include <algorithm>
 #include <vector>
 #include <string>
@@ -22,7 +22,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-// ---- paths: sdmc:/3ds/mw3ds/... is NATIVE_SD (default build/native/sd); .../data is MW3DS_DATA (out/world ...)
+// ---- paths: ux0:data/vitawind/... is NATIVE_SD's data/vitawind (default build/native/sd); .../data is VITAWIND_DATA (out/world ...)
 const char* nativePath(const char* path);
 FILE* native_fopen(const char* path, const char* mode);
 int native_stat(const char* path, struct stat* st);
@@ -53,18 +53,6 @@ inline int native_remove_dispatch(const char* p) { return native_remove(p); }
 #define rmdir(p) native_rmdir(p)
 #define opendir(p) native_opendir(p)
 #define fmemopen(b, n, m) native_fmemopen(b, n, m)
-
-// ---- libctru's fonts and utf8
-struct CFNT_s { int unused; };
-struct FontInfo { int lineFeed; };
-struct CharWidthInfo { int charWidth; };
-inline void fontEnsureMapped() {}
-// The 3DS system font's line feed (30), which also sizes the Morrowind font (mwgui/widgets.cpp fontScale); its glyphs average
-// about 13 pixels across
-inline FontInfo* fontGetInfo(void*) { static FontInfo f = { 30 }; return &f; }
-inline int fontGlyphIndexFromCodePoint(void*, uint32_t cp) { return (int)cp; }
-inline CharWidthInfo* fontGetCharWidthInfo(void*, int) { static CharWidthInfo c = { 13 }; return &c; }
-ssize_t decode_utf8(uint32_t* out, const unsigned char* in);
 
 // ---- heap
 #ifdef NATIVE_MEMCAP

@@ -17,13 +17,13 @@
 0.1 0 0 0 0 SNAP:effect:90
 0.1 0 0 0 0 ADDEFFECT:90:20:20:30:0:-:0
 0.1 0 0 0 0 MAKESPELL:m1
-0.3 0 0 0 0 CAST:mw3ds_test_m1
+0.3 0 0 0 0 CAST:vwind_test_m1
 1.0 0 0 0
 0.1 0 0 0 0 EXPECT:effect:90:ge:@19.5+EXPECT:effect:90:le:@20.5
 0.1 0 0 0 0 FILL
 0.1 0 0 0 0 SETMAGICKA:9999
 0.1 0 0 0 0 ADDEFFECT:57:100:100:1:0:-:0
 0.1 0 0 0 0 MAKESPELL:dispel
-0.3 0 0 0 0 CAST:mw3ds_test_dispel
+0.3 0 0 0 0 CAST:vwind_test_dispel
 2 0 0 0
 0.1 0 0 0 0 EXPECT:effect:90:ge:@-0.01+EXPECT:effect:90:le:@0.01

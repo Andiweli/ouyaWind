@@ -1,8 +1,9 @@
-"""Builds the game's own source for the PC, headless (no 3DS, no emulator): build\\native\\mw3ds-native.exe.
-Compiles with zig (python -m ziglang) against the stand-in 3DS headers in tools/test/native/stub, and
+"""Builds the game's own source for the PC, headless (no console, no emulator): build\\native\\vitawind-native.exe.
+Compiles with zig (python -m ziglang) against the compat header in tools/test/native/stub and the legacy graphics
+headers in source/legacy, and
 zlib from its source (fetched once into build/native/zlib).
     python tools/test/native/build.py            # rebuilds what changed
-    MW3DS_NATIVE_BUILD=build/native-x python ...   # another build folder (a second session's own build)
+    VITAWIND_NATIVE_BUILD=build/native-x python ...   # another build folder (a second session's own build)
     python tools/test/native/build.py --mem      # the memory checker: build\native-mem, 32-bit as the console, its
                                                  # heap capped at the console's (native_heap.cpp; NATIVE_OLD3DS=1: 39 MB)
 """
@@ -21,20 +22,21 @@ HERE = Path(__file__).parent
 # --mem: the memory checker (native_heap.cpp): 32-bit, so pointers and the game's structs are the console's size, and
 # malloc capped at the console's heap
 MEM = "--mem" in sys.argv
-BUILD = ROOT / os.environ.get("MW3DS_NATIVE_BUILD", "build/native-mem" if MEM else "build/native")
+BUILD = ROOT / os.environ.get("VITAWIND_NATIVE_BUILD", "build/native-mem" if MEM else "build/native")
 TARGET = ["-target", "x86-windows-gnu"] if MEM else []
 ZLIB = BUILD / "zlib"
 ZLIB_URL = "https://github.com/madler/zlib/archive/refs/tags/v1.3.1.tar.gz"
 ZLIB_SRC = ["adler32", "compress", "crc32", "deflate", "inffast", "inflate", "inftrees", "trees", "uncompr", "zutil"]
-# replaced by native_stubs.cpp (log, linear heap, the dev updater), native_gpu.cpp (screenshots) or main_native.cpp
-SKIP = {"main.cpp", "components/debug/debuglog.cpp", "mwrender/screenshotmanager.cpp", "platform/linear.cpp",
-        "platform/heaps.cpp"}
+# replaced by native_stubs.cpp (log, the GPU's pools), native_gpu.cpp (screenshots, the legacy graphics) or
+# main_native.cpp; and the Vita's own platform (SKIP_DIRS)
+SKIP = {"components/debug/debuglog.cpp", "mwrender/screenshotmanager.cpp", "platform/linear.cpp"}
+SKIP_DIRS = ("platform/vita/",)
 # The two builds' entry files: they only define what source/platform/platform.hpp asks of them and call appMain; the
 # game itself is source/engine.cpp, compiled into both, so the console and this build can't drift apart
 # (check_entry_files)
-ENTRY_FILES = ["source/main.cpp", "tools/test/native/main_native.cpp"]
+ENTRY_FILES = ["source/platform/vita/main.cpp", "tools/test/native/main_native.cpp"]
 ENTRY_MAX_LINES = 40
-ENTRY_FUNCTIONS = {"main", "platformRunOver", "platformFailFast", "platformClearVram"}
+ENTRY_FUNCTIONS = {"main", "platformRunOver", "platformFailFast"}
 # The renderer's drawing entry points get a suffix in the file that defines them: native_gpu.cpp wraps them so they draw
 # only with NATIVE_DRAW=1
 RENDERER_RENAMES = ["rendererDrawWorld", "rendererDrawMesh", "rendererDrawMeshGlow", "rendererDrawActor", "rendererDrawGlow",
@@ -42,11 +44,21 @@ RENDERER_RENAMES = ["rendererDrawWorld", "rendererDrawMesh", "rendererDrawMeshGl
 # a definition: the name and its parameters at the start of a line, the body on the next ("{")
 RENDERER_DEFINES = re.compile(r"^[A-Za-z_][\w:<>*& ]*\b(?:" + "|".join(RENDERER_RENAMES) + r")\([^;]*\)\s*\n\{", re.M)
 # no fused multiply-add: the 3DS's VFP rounds every operation, and a host-CPU build would round some differently
-CXXFLAGS = [*os.environ.get("MW3DS_NATIVE_OPT", "-O1").split(), "-std=c++17", "-w", "-fno-strict-aliasing", "-ffp-contract=off", *(["-DNATIVE_NEWLIB_RAND"] if os.environ.get("NATIVE_NEWLIB_RAND") else []), "-I", str(HERE / "stub"), "-I", str(ROOT / "source"),
+CXXFLAGS = [*os.environ.get("VITAWIND_NATIVE_OPT", "-O1").split(), "-std=c++17", "-w", "-fno-strict-aliasing", "-ffp-contract=off", *(["-DNATIVE_NEWLIB_RAND"] if os.environ.get("NATIVE_NEWLIB_RAND") else []), "-I", str(HERE / "stub"), "-I", str(ROOT / "source" / "legacy"), "-I", str(ROOT / "source"),
             "-I", str(ZLIB), "-include", str(HERE / "stub" / "native_compat.h"), *(["-DNATIVE_MEMCAP"] if MEM else [])]
 
 
+# macOS: the system's own clang (Xcode's command line tools); zig's bundled libc++ doesn't build there. Elsewhere zig, which
+# brings its own C library (VITAWIND_NATIVE_HOST=1: the host's clang there too)
+HOST_CC = sys.platform == "darwin" or os.environ.get("VITAWIND_NATIVE_HOST") == "1"
+
+
 def zig(*args):
+    if HOST_CC and args and args[0] in ("c++", "cc"):
+        rest = list(args[1:])
+        if "-target" in rest:                 # (the memory checker's 32-bit Windows target: zig's alone)
+            return [sys.executable, "-m", "ziglang", *args]
+        return ["clang++" if args[0] == "c++" else "clang", *rest]
     return [sys.executable, "-m", "ziglang", *args]
 
 
@@ -117,7 +129,7 @@ def main():
     src = ROOT / "source"
     for s in sorted(src.rglob("*.c*")):
         rel = s.relative_to(src).as_posix()
-        if s.suffix in (".cpp", ".c") and rel not in SKIP:
+        if s.suffix in (".cpp", ".c") and rel not in SKIP and not rel.startswith(SKIP_DIRS):
             obj = objdir / "game" / s.relative_to(src).with_suffix(".o")
             obj.parent.mkdir(parents=True, exist_ok=True)
             jobs.append((s, obj, s.suffix == ".cpp"))
@@ -133,7 +145,7 @@ def main():
     if errors:
         print("\n".join(errors))
         sys.exit(1)
-    exe = BUILD / "mw3ds-native.exe"
+    exe = BUILD / "vitawind-native.exe"
     r = subprocess.run(zig("c++", *TARGET, *[o.as_posix() for _, o, _ in jobs], *(["-lkernel32"] if MEM else []), "-o",
                            exe.as_posix()), capture_output=True, text=True)
     if r.returncode:

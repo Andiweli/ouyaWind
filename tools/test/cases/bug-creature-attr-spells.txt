@@ -13,19 +13,19 @@
 0.1 0 0 0 0 SNAP:conval+EXPECT:conval:gt:0
 0.3 0 0 0 0 SCREEN:none
 0.1 0 0 0 0 ADDEFFECT:79:25:25:6:2:strength+MAKESPELL:fort+SETMAGICKA:2000
-2.5 0 0 0 0 CASTAT:scamp:mw3ds_test_fort
+2.5 0 0 0 0 CASTAT:scamp:vwind_test_fort
 2 0 0 0 0 SCREEN:console+CON:scamp->GetStrength
 0.1 0 0 0 0 EXPECT:conval:gt:@+EXPECT:refattr:scamp,strength:gt:@
 0.3 0 0 0 0 SCREEN:none
 6 0 0 0 0
 0.1 0 0 0 0 ADDEFFECT:17:20:20:6:2:strength+MAKESPELL:drain+SETMAGICKA:2000
-2.5 0 0 0 0 CASTAT:scamp:mw3ds_test_drain
+2.5 0 0 0 0 CASTAT:scamp:vwind_test_drain
 2 0 0 0 0 SCREEN:console+CON:scamp->GetStrength
 0.1 0 0 0 0 EXPECT:conval:lt:@+EXPECT:refattr:scamp,strength:lt:@
 0.3 0 0 0 0 SCREEN:none
 6 0 0 0 0
 0.1 0 0 0 0 ADDEFFECT:22:5:5:3:2:strength+MAKESPELL:dmg+SETMAGICKA:2000
-2.5 0 0 0 0 CASTAT:scamp:mw3ds_test_dmg
+2.5 0 0 0 0 CASTAT:scamp:vwind_test_dmg
 6 0 0 0 0
 2 0 0 0 0 SCREEN:console+CON:scamp->GetStrength
 0.1 0 0 0 0 EXPECT:conval:lt:@+EXPECT:refattr:scamp,strength:lt:@

@@ -226,7 +226,7 @@ def build_distant(db, arch, terrain, sun_dir, sun, ambient, out_path, water_z=0.
 
 
 def main():
-    """Standalone: python tools/convert/distant.py  (writes <MW3DS_OUT or out/data>/distant.bin for every land cell)."""
+    """Standalone: python tools/convert/distant.py  (writes <VITAWIND_OUT or out/data>/distant.bin for every land cell)."""
     import level
     from convert_cell import EXTERIOR_SUN_DIR
     from mwfiles import Archives, load_db

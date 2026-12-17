@@ -1,6 +1,6 @@
 #pragma once
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <vector>

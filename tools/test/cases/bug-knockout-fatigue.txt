@@ -17,7 +17,7 @@
 0.5 0 0 0 0 B
 1 0 0 0
 0.3 0 0 0 0 SETMAGICKA:500
-0.3 0 0 0 0 CASTAT:arrille:mw3ds_test_sleeper
+0.3 0 0 0 0 CASTAT:arrille:vwind_test_sleeper
 3 0 0 0
 0.1 0 0 0 0 EXPECT:reffatigue:arrille:lt:0
 0.1 0 0 0 0 EXPECT:refknock:arrille:gt:0

@@ -33,3 +33,10 @@ native_prof.txt
 # Scratch repros and probes (run by name: scratch\<case>)
 tools/test/cases/scratch/
 .claude
+
+# the Vita build (CMakeLists.txt)
+build-vita/
+*.vpk
+*.velf
+
+.DS_Store

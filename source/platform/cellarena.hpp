@@ -1,6 +1,6 @@
 #pragma once
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <cstddef>
 #include <new>
 #include <vector>
@@ -36,7 +36,7 @@ private:
 	Block* bins_[kBins] = {};
 	char* base_ = nullptr;
 	size_t size_ = 0, used_ = 0;
-	LightLock lock_ = 1;                     // unlocked (LightLock_Init sets 1)
+	SysLock lock_ = {};                     // (zeroed: ready and unlocked)
 };
 // The cells' collision; and the script trees read back from the card (mwscript/scriptstore.cpp), whose coming and
 // going every few seconds cut the heap the same way

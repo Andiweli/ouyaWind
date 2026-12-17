@@ -19,6 +19,7 @@ int audioPlay(const std::string& file, float volume, float pan, bool loop = fals
 bool audioPlaying(int channel);
 void audioStop(int channel);
 void audioSetMix(int channel, float volume, float pan);
+bool audioKnown(const std::string& file);        // its length can be told without waiting for the card
 float audioDuration(const std::string& file);      // seconds (a loaded sound's own; else read from the header)
 void audioPreload(const std::string& file);        // read into the cache now (behind a loading screen), not on its first play
 float audioLoudness(int channel);                  // RMS 0..1 around the current play position

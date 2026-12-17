@@ -1,5 +1,5 @@
 // The driver's movement: finding the target, walking to it, flying, hopping
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -932,8 +932,8 @@ bool TestDriver::walkStep(Session& s, PlayerInput& in, u32& down, float dt, Ref&
 		in.moveX = sidestep;
 		in.moveY = 0.3f;
 	}
-	// MW3DS_DRIVE_TRACE=1 (native runs): where a walk is, once a second, to find where it dawdles
-	static const bool trace = getenv("MW3DS_DRIVE_TRACE") != nullptr;
+	// VITAWIND_DRIVE_TRACE=1 (native runs): where a walk is, once a second, to find where it dawdles
+	static const bool trace = getenv("VITAWIND_DRIVE_TRACE") != nullptr;
 	static float traceTimer = 0.0f;
 	if (trace && (traceTimer += dt) >= 1.0f)
 	{

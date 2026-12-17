@@ -1,4 +1,6 @@
 #include <algorithm>
+#include "mwgui/brand.hpp"
+#include "platform/pad.hpp"
 #include <cmath>
 #include <cstdio>
 
@@ -138,8 +140,43 @@ void Session::finishRest()
 	}
 }
 
+// One frame of the hours passing; stop: the player ends it
+void Session::restPass(bool stop)
+{
+	if (!stop && !w.wakeUp && ++restFrames >= kRestFramesPerHour)
+	{
+		restFrames = 0;
+		restHour();
+		if (restInterruptAt >= 0 && restDone >= restInterruptAt)
+		{
+			// Something comes out of the dark
+			std::string id = w.game.pickLeveled(restInterruptList, w.stats.level);
+			float fx = sinf(w.player.yaw), fy = cosf(w.player.yaw);
+			float pos[3] = { w.player.feet[0] + fx * 300.0f, w.player.feet[1] + fy * 300.0f, w.player.feet[2] + 50.0f };
+			int ri = id.empty() ? -1 : w.spawnActor(id, pos, w.player.yaw + 3.14159f);
+			logf("rest: interrupted after %d hours by %s", restDone, id.c_str());
+			restInterruptAt = -1;
+			if (ri >= 0)
+			{
+				notify(w.game.gmst("ssleepinterrupt", "Your rest has been interrupted."));
+				finishRest();
+				return;
+			}
+		}
+	}
+	if (stop || w.wakeUp || restDone >= restTotal)
+		finishRest();
+}
+
+int Session::restHoursToHeal() { return hoursToHeal(w); }
+
 void Session::drawRest()
 {
+	if (wideScreen())
+	{
+		drawWideRest();
+		return;
+	}
 	PlayerStats& s = w.stats;
 	const UiInput& in = uiIn();
 	uiCaption(w.game.gmst(restSleep ? "srest" : "swait", restSleep ? "Rest" : "Wait"), dateText());
@@ -163,29 +200,7 @@ void Session::drawRest()
 		uiTextCentered(160, 96, 0.5f, col::text, buf);
 		uiBar(40, 120, 240, 12, restTotal > 0 ? (float)restDone / restTotal : 1.0f, col::header);
 		bool stop = uiButton(110, 196, 100, 32, w.game.gmst("scancel", "Cancel"), true) || (in.down & KEY_B);
-		if (!stop && !w.wakeUp && ++restFrames >= kRestFramesPerHour)
-		{
-			restFrames = 0;
-			restHour();
-			if (restInterruptAt >= 0 && restDone >= restInterruptAt)
-			{
-				// Something comes out of the dark
-				std::string id = w.game.pickLeveled(restInterruptList, w.stats.level);
-				float fx = sinf(w.player.yaw), fy = cosf(w.player.yaw);
-				float pos[3] = { w.player.feet[0] + fx * 300.0f, w.player.feet[1] + fy * 300.0f, w.player.feet[2] + 50.0f };
-				int ri = id.empty() ? -1 : w.spawnActor(id, pos, w.player.yaw + 3.14159f);
-				logf("rest: interrupted after %d hours by %s", restDone, id.c_str());
-				restInterruptAt = -1;
-				if (ri >= 0)
-				{
-					notify(w.game.gmst("ssleepinterrupt", "Your rest has been interrupted."));
-					finishRest();
-					return;
-				}
-			}
-		}
-		if (stop || w.wakeUp || restDone >= restTotal)
-			finishRest();
+		restPass(stop);
 		return;
 	}
 

@@ -5,7 +5,7 @@
 
 // A long text of the game data (a dialogue line, a book, a journal entry) kept on the SD card instead of the heap.
 // There are 4.8 MB of them, an eighth of an Old 3DS's heap, and only the one on screen is needed: the card file
-// sdmc:/3ds/mw3ds/texts.bin holds them all, and a CardText is where its text starts there (4 bytes, as an Atom).
+// ux0:data/vitawind/texts.bin holds them all, and a CardText is where its text starts there (4 bytes, as an Atom).
 //
 // gameLoad brackets the parse with loadBegin / loadEnd. The file starts with the hash of every text in parse order;
 // when it matches, the parse writes nothing (the same data as last time), else the texts are written once again

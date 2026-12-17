@@ -1,5 +1,6 @@
 // Message boxes and their buttons
 #include <cmath>
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 

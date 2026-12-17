@@ -1,5 +1,6 @@
 // Character creation: the race menu and face preview
 #include <algorithm>
+#include "platform/pad.hpp"
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -10,6 +11,11 @@
 
 void Session::drawRace()
 {
+	if (wideScreen())
+	{
+		drawWideRace();
+		return;
+	}
 	header("Choose your race");
 	std::vector<const RaceDef*> races;
 	std::vector<std::string> rows;

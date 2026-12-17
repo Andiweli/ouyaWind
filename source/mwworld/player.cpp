@@ -1,13 +1,12 @@
 // The player's race, class, birthsign and derived stats
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
-extern "C" u32 __ctru_heap_size;
 #include <malloc.h>
 #include <array>
 #include <functional>
@@ -191,7 +190,7 @@ void World::recomputeStats()
 		attrMod[i] += corprusKept[i];
 	for (int i = 0; i < 8; i++)
 	{
-		stats.attributes[i] = (stats.attributes[i] + stats.attrBonus[i] > 100 ? 100 : stats.attributes[i] + stats.attrBonus[i]) + attrMod[i];
+		stats.attributes[i] = std::min(std::max(100, stats.attrMost[i]), stats.attributes[i] + stats.attrBonus[i]) + attrMod[i];
 		// OpenMW cuts (base - damage) to a whole number, so part of a point of damage takes a whole point. What a worn
 		// drain takes below 0 is owed (attrBelow), so a fortify on top pays it back first: OpenMW sums every modifier
 		// and shows max(0, the total)

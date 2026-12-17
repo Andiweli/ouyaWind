@@ -1,6 +1,6 @@
 # Tribunal (the optional add-on)
 
-Tribunal.esm comes in only when the data is converted with the add-on (`level.py --tribunal`, or `MW3DS_TRIBUNAL=1`
+Tribunal.esm comes in only when the data is converted with the add-on (`level.py --tribunal`, or `VITAWIND_TRIBUNAL=1`
 for every converter). Without it the data is the vanilla game's, byte for byte as before, and the engine behaves as
 before: everything below reads what the data says (`game.json`'s `"addons"`, cells' `"sky"`, `"start_scripts"`),
 never a build switch. Bloodmoon is the other add-on ([bloodmoon.md](bloodmoon.md)); it loads after Tribunal.

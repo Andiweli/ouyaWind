@@ -19,7 +19,7 @@ nodes. The C++ function tables (`source/components/compiler/extensions0.hpp`) ar
 `tools/test/script_gap.py` lists OpenMW's functions the engine does not run, and which master file uses each. None
 that Morrowind.esm, Tribunal.esm or Bloodmoon.esm uses is missing (both add-ons are optional: [tribunal.md](tribunal.md),
 [bloodmoon.md](bloodmoon.md)). With both add-ons in the load order: 32,911 compiles (1,207 scripts), 0 differences
-(2026-10-26: `MW3DS_TRIBUNAL=1 MW3DS_BLOODMOON=1 script_compile_check.py`).
+(2026-10-26: `VITAWIND_TRIBUNAL=1 VITAWIND_BLOODMOON=1 script_compile_check.py`).
 
 A run of comparison characters is one operator, read by its first two as OpenMW's scanner reads it (with a warning):
 `=` then anything is `==`, `<` or `>` then `=` is `<=` / `>=`, else `<` / `>`, `!` then anything `!=`. Bloodmoon's

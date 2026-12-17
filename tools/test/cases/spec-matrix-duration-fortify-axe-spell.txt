@@ -17,7 +17,7 @@
 0.1 0 0 0 0 SNAP:skill:axe
 0.1 0 0 0 0 ADDEFFECT:83:20:20:3:0:axe:0
 0.1 0 0 0 0 MAKESPELL:m1
-0.3 0 0 0 0 CAST:mw3ds_test_m1
+0.3 0 0 0 0 CAST:vwind_test_m1
 1.0 0 0 0
 0.1 0 0 0 0 EXPECT:skill:axe:ge:@19.5+EXPECT:skill:axe:le:@20.5
 6 0 0 0

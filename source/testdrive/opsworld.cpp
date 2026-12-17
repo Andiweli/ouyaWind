@@ -1,6 +1,6 @@
 // Tokens: placing, visuals, enable / disable, race, sneak, items, settings
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -42,7 +42,7 @@ std::optional<bool> opsWorld(Session& s, const std::vector<std::string>& a)
 	if (verb == "AGE" && a.size() >= 2)
 	{
 		int pct = atoi(a[1].c_str()), aged = 0;
-		u64 start = osGetTime();
+		u64 start = sysTimeMs();
 		for (size_t c = 0; c < w.cells.size(); c++)
 		{
 			if ((int)c == w.current || w.cells[c].live || (int)(((unsigned)c * 2654435761u >> 8) % 100) >= pct)
@@ -75,7 +75,7 @@ std::optional<bool> opsWorld(Session& s, const std::vector<std::string>& a)
 				w.evictCell((int)c);
 			aged++;
 		}
-		logf("test: aged %d cells in %llu ms, %d cells' changes kept", aged, osGetTime() - start, (int)w.cellStates.size());
+		logf("test: aged %d cells in %llu ms, %d cells' changes kept", aged, sysTimeMs() - start, (int)w.cellStates.size());
 		return true;
 	}
 	// SETPOS:<id>:x:y:z: that actor, in its own cell, stood exactly there, held at that height by whatever its feet are on,

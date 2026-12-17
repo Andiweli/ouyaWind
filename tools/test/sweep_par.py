@@ -42,7 +42,7 @@ def run_item(it, emu, app, data, start, log, qlogs, par):
 
 
 def worker(emu, app, data, start, items, lock, par):
-    log = Path(emu) / "user" / "sdmc" / "3ds" / "mw3ds" / "log.txt"
+    log = Path(emu) / "user" / "sdmc" / "data" / "vitawind" / "log.txt"
     qlogs = ROOT / "build" / "qrun-logs"
     while True:
         with lock:
@@ -69,7 +69,7 @@ def main():
     ap.add_argument("--start", default="Seyda Neen")
     a = ap.parse_args()
 
-    emus = a.emus or mwtools.get_env("MW3DS_EMU_DIRS", "comma separated Azahar folders")
+    emus = a.emus or mwtools.get_env("VITAWIND_EMU_DIRS", "comma separated Azahar folders")
     par = ROOT / "build" / "par"
     par.mkdir(parents=True, exist_ok=True)
     (ROOT / "build" / "qrun-logs").mkdir(parents=True, exist_ok=True)
@@ -79,7 +79,7 @@ def main():
     mwtools.write_lines(par / "queue.txt", items)
     # the binary as it is now (rebuilding meanwhile doesn't change what the batches run)
     app = ROOT / "build" / "par-app.3dsx"
-    shutil.copy2(ROOT / "mw3ds.3dsx", app)
+    shutil.copy2(ROOT / "vitawind.3dsx", app)
     queue, lock, threads = list(items), threading.Lock(), []
     for e in emus.split(","):
         t = threading.Thread(target=worker, args=(e.strip(), str(app), a.data, a.start, queue, lock, par))

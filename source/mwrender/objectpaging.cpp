@@ -1,5 +1,7 @@
 // Distant land: see mwrender/objectpaging.hpp and tools/convert/distant.py (the file layout).
+#include <algorithm>
 #include <cmath>
+#include "platform/gpumem.hpp"
 #include <cstdio>
 #include <unordered_map>
 #include <cstdlib>
@@ -89,8 +91,8 @@ void buildStatics(int gx, int gy, CellBatch& b)
 		}
 	}
 	memcpy(idx, ip, ni * sizeof(u16));
-	GSPGPU_FlushDataCache(v, nv * sizeof(Vertex));
-	GSPGPU_FlushDataCache(idx, ni * sizeof(u16));
+	gpuMemFlush(v, nv * sizeof(Vertex));
+	gpuMemFlush(idx, ni * sizeof(u16));
 	b.tex = -1;
 	b.flags = BATCH_TWO_SIDED;
 	b.numVerts = nv;
@@ -170,7 +172,7 @@ bool buildCell(int gx, int gy, DistantCell& out)
 	for (int j = 0; j < s_per; j++) lower(j * n + s_per);
 	for (int i = s_per; i > 0; i--) lower(s_per * n + i);
 	for (int j = s_per; j > 0; j--) lower(j * n);
-	GSPGPU_FlushDataCache(v, (n * n + ring) * sizeof(Vertex));
+	gpuMemFlush(v, (n * n + ring) * sizeof(Vertex));
 
 	CellBatch& b = out.batch;
 	b = CellBatch();
@@ -256,9 +258,9 @@ static bool distantOpen(FILE* f, const char* path)
 // null.
 static FILE* unpackedCopy(const char* path)
 {
-	const char* kCopy = "sdmc:/3ds/mw3ds/distant.bin";
-	const char* kKey = "sdmc:/3ds/mw3ds/distant.key";
-	const char* kTmp = "sdmc:/3ds/mw3ds/distant.tmp";
+	const char* kCopy = "ux0:data/vitawind/distant.bin";
+	const char* kKey = "ux0:data/vitawind/distant.key";
+	const char* kTmp = "ux0:data/vitawind/distant.tmp";
 	FILE* raw = fopen(path, "rb");
 	if (!raw)
 		return nullptr;
@@ -501,4 +503,102 @@ u32 distantBytes()
 const std::vector<DistantCell>& distantCells()
 {
 	return s_cells;
+}
+
+// ---- what the hills hide
+
+bool g_horizonCull = true;
+
+namespace
+{
+const int kWays = 128, kFars = 47;            // directions round the eye, and the steps out along each
+const float kFirst = 1024.0f, kStep = 512.0f; // ... the first at 1024 units, a sample of the grid; to 24576
+// The land is taken to be this much lower than the grid's straight lines between its samples (one each 1024 units) have it:
+// a gap in a ridge between two of them isn't known
+const float kDoubt = 250.0f;
+float s_rise[kWays][kFars];                   // the steepest rise from the eye to the land as far out as that
+float s_lookAt[3] = { 1e30f, 1e30f, 1e30f };
+bool s_looked = false;
+
+// The angle of (x, y), near enough (0.005 of a radian, a tenth of the space between two directions): several for every box
+// looked at, and the library's took a millisecond of a frame
+float angleOf(float y, float x)
+{
+	const float ax = fabsf(x), ay = fabsf(y), big = fmaxf(ax, ay);
+	if (big < 1e-6f)
+		return 0.0f;
+	const float t = fminf(ax, ay) / big, a = t * (0.9724f - 0.1919f * t * t);
+	const float q = ay > ax ? 1.5707963f - a : a, r = x < 0.0f ? 3.1415927f - q : q;
+	return y < 0.0f ? -r : r;
+}
+}
+
+void horizonLook(const float eye[3])
+{
+	s_looked = g_horizonCull && !s_grid.empty();
+	if (!s_looked || (fabsf(eye[0] - s_lookAt[0]) < 96.0f && fabsf(eye[1] - s_lookAt[1]) < 96.0f && fabsf(eye[2] - s_lookAt[2]) < 24.0f))
+		return;
+	memcpy(s_lookAt, eye, sizeof(s_lookAt));
+	static float way[kWays][2];
+	static float per1[kFars];                 // (1 / each distance)
+	if (per1[0] == 0.0f)
+	{
+		for (int w = 0; w < kWays; w++)
+			way[w][0] = cosf(w * 6.2831853f / kWays), way[w][1] = sinf(w * 6.2831853f / kWays);
+		for (int k = 0; k < kFars; k++)
+			per1[k] = 1.0f / (kFirst + kStep * k);
+	}
+	// (in the grid's own steps: from sample to sample by adding, the land between its four corners by their shares)
+	const float per = s_per / kCell, under = kDoubt + eye[2];
+	const float ex = eye[0] * per - s_x0 * s_per, ey = eye[1] * per - s_y0 * s_per;
+	const int cols = s_cols, rows = s_ny * s_per + 1;
+	const Sample* grid = s_grid.data();
+	for (int w = 0; w < kWays; w++)
+	{
+		const float dx = way[w][0] * per * kStep, dy = way[w][1] * per * kStep;
+		float x = ex + way[w][0] * per * kFirst, y = ey + way[w][1] * per * kFirst, most = -1e6f;
+		for (int k = 0; k < kFars; k++, x += dx, y += dy)
+		{
+			const int ix = (int)x, iy = (int)y;
+			if (x >= 0.0f && y >= 0.0f && ix + 1 < cols && iy + 1 < rows)
+			{
+				const Sample* a = grid + iy * cols + ix;
+				const float u = x - ix, v = y - iy, a0 = a[0].h, b0 = a[cols].h;
+				const float la = a0 + (a[1].h - a0) * u, lb = b0 + (a[cols + 1].h - b0) * u;
+				const float rise = (la + (lb - la) * v - under) * per1[k];
+				if (rise > most)
+					most = rise;
+			}
+			s_rise[w][k] = most;
+		}
+	}
+}
+
+bool horizonHides(const float bmin[3], const float bmax[3])
+{
+	if (!s_looked)
+		return false;
+	const float* e = s_lookAt;
+	const float nx = fmaxf(fmaxf(bmin[0] - e[0], e[0] - bmax[0]), 0.0f), ny = fmaxf(fmaxf(bmin[1] - e[1], e[1] - bmax[1]), 0.0f);
+	const float near = sqrtf(nx * nx + ny * ny) - 136.0f;      // (the eye may have moved that much since)
+	const int k = std::min(kFars - 1, (int)((near - 256.0f - kFirst) / kStep));
+	if (near < kFirst + 256.0f || k < 0)
+		return false;
+	const float dz = bmax[2] + 24.0f - e[2];
+	const float fx = fmaxf(fabsf(bmin[0] - e[0]), fabsf(bmax[0] - e[0])), fy = fmaxf(fabsf(bmin[1] - e[1]), fabsf(bmax[1] - e[1]));
+	const float top = dz > 0.0f ? dz / near : dz / sqrtf(fx * fx + fy * fy);
+	// every way its corners span (it is past a kilometre off: less than half the round)
+	const float mx = (bmin[0] + bmax[0]) * 0.5f - e[0], my = (bmin[1] + bmax[1]) * 0.5f - e[1];
+	float lo = 0.0f, hi = 0.0f;
+	for (int c = 0; c < 4; c++)
+	{
+		const float x = (c & 1 ? bmax[0] : bmin[0]) - e[0], y = (c & 2 ? bmax[1] : bmin[1]) - e[1];
+		const float t = angleOf(mx * y - my * x, mx * x + my * y);
+		lo = fminf(lo, t), hi = fmaxf(hi, t);
+	}
+	const float mid = angleOf(my, mx), per = kWays / 6.2831853f;
+	for (int w = (int)floorf((mid + lo) * per - 0.25f); w <= (int)ceilf((mid + hi) * per + 0.25f); w++)
+		if (s_rise[((w % kWays) + kWays) % kWays][k] <= top)
+			return false;
+	return true;
 }

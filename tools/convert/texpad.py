@@ -6,7 +6,7 @@ and how the gaps are filled changes no cell. Run on its own, it pads again the p
 
     python tools/convert/texpad.py --data out/world
     python tools/convert/texpad.py --data out/data-tribunal-bloodmoon --tribunal --bloodmoon   (the mods' folders in
-                                                                         MW3DS_OVERLAY_DIRS, as build_cia_mods.py sets)
+                                                                         VITAWIND_OVERLAY_DIRS, as build_cia_mods.py sets)
     python tools/convert/texpad.py --data out/o3ds --max-tex 128         (an Old 3DS's: its creatures go to CREATURE_CAP)
 """
 import argparse
@@ -240,16 +240,16 @@ def main():
     ap.add_argument("--max-tex", type=int, default=256, help="the cap it was converted with (level.py --max-tex)")
     a = ap.parse_args()
     # (textures.py reads where the data and its cache are when it is imported; mwfiles reads the add-ons each time)
-    os.environ["MW3DS_OUT"] = a.data
+    os.environ["VITAWIND_OUT"] = a.data
     if a.tribunal:
-        os.environ["MW3DS_TRIBUNAL"] = "1"
+        os.environ["VITAWIND_TRIBUNAL"] = "1"
     if a.bloodmoon:
-        os.environ["MW3DS_BLOODMOON"] = "1"
+        os.environ["VITAWIND_BLOODMOON"] = "1"
     done, other = repad(Path(a.data), a.max_tex)
     print(f"texpad: {done} pictures encoded again in {a.data}")
     if other:
         sys.exit(f"texpad: {other} were converted with other mods or add-ons: run it with the settings of that "
-                 f"conversion (MW3DS_OVERLAY_DIRS, --tribunal, --bloodmoon)")
+                 f"conversion (VITAWIND_OVERLAY_DIRS, --tribunal, --bloodmoon)")
 
 
 if __name__ == "__main__":

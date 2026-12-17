@@ -2,14 +2,13 @@
 
 // What the world files share
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
-extern "C" u32 __ctru_heap_size;
 #include <malloc.h>
 
 static const char* kItemTypes[] = { "MISC", "BOOK", "ALCH", "INGR", "WEAP", "ARMO", "CLOT", "LIGH", "APPA", "LOCK", "PROB", "REPA" };
@@ -31,6 +30,8 @@ static const int kMonthDays[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 
 void initActorState(const GameData& g, Ref& ref);
 enum ActorPools { POOLS_FULL, POOLS_KEEP_SHARE, POOLS_AS_SAVED };
 void actorSpellStats(const GameData& g, Ref& r, ActorPools pools);
+// The mesh library and skeleton someone placed while playing (or picked from a leveled list) is drawn from; false: none
+bool ownLibrary(const World& w, int ref, std::string& lib, int& skeleton);
 // level: the player's level its packs are filled for (World::fillLevel, worked out on the main thread)
 bool parseRefs(const World& w, int cellIndex, ParsedRefs& out, int level);
 int takeSlots(std::vector<std::pair<int, int>>& free, int n);

@@ -149,7 +149,7 @@ bool Session::centerOnCell(const std::string& name)
 		known = w.refs[i].hasDest && lower(w.refs[i].destCell) == want;
 	if (!known)
 		return false;
-	testGoto(name);
+	testGoto(name, true);
 	return true;
 }
 
@@ -164,12 +164,14 @@ bool Session::centerOnExterior(int x, int y)
 	travelPos[1] = (y + 0.5f) * 8192.0f;
 	travelPos[2] = 0.0f;
 	travelYaw = 0.0f;
-	travelToSpawn = true;
+	travelToSpawn = travelSafe = true;
 	return true;
 }
 
 // Enters a cell through a door that leads there (any loaded door; else the first one found)
-void Session::testGoto(const std::string& cellName)
+// safe (coc): outdoors, in front of a door, or on the highest surface; the tests' GOTO takes the bare spot, as their routes
+// were walked from it
+void Session::testGoto(const std::string& cellName, bool safe)
 {
 	std::string want = lower(cellName);
 	int door = -1;
@@ -209,6 +211,35 @@ void Session::testGoto(const std::string& cellName)
 				travelYaw = town->second[3];
 				travelToSpawn = false;
 				logf("test: going into %s (its street)", cellName.c_str());
+				return;
+			}
+			// any other named place outdoors (Vivec's cantons, a fort): where the door of one of its own rooms lets out into
+			// it. The cell's middle, or a spot over it, was inside Vivec's masonry (the user, 2026-12-16)
+			travelSafe = safe;
+			std::vector<World::DoorExit> exits;
+			const World::DoorExit* best = nullptr;
+			World::DoorExit found = {};
+			for (size_t i = 0; i < w.cells.size() && !best && safe; i++)
+			{
+				if (!w.cells[i].interior || lower(w.cells[i].name).compare(0, want.size(), want) != 0 || !w.cellExits((int)i, exits))
+					continue;
+				for (const World::DoorExit& x : exits)
+				{
+					const int grid = x.outdoors ? w.gridCell((int)floorf(x.pos[0] / 8192.0f), (int)floorf(x.pos[1] / 8192.0f)) : -1;
+					if (grid < 0 || lower(w.cells[grid].name) != want)
+						continue;
+					found = x;
+					best = &found;
+					travelCell = grid;
+					break;
+				}
+			}
+			if (best)
+			{
+				memcpy(travelPos, best->pos, sizeof(travelPos));
+				travelYaw = best->yaw;
+				travelToSpawn = false;
+				logf("test: going into %s (where a door of its own lets out)", cellName.c_str());
 				return;
 			}
 		}

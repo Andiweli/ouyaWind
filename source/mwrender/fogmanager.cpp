@@ -51,6 +51,7 @@ void initFogRamp()
 			t[0] = (u8)(255 * x / (kFogRampWidth - 1));
 			t[1] = t[2] = t[3] = 0;
 		}
+	g_gpu.fogRamp.alphaIsU = true;
 	C3D_TexFlush(&g_gpu.fogRamp);
 	C3D_TexSetFilter(&g_gpu.fogRamp, GPU_LINEAR, GPU_LINEAR);
 	C3D_TexSetWrap(&g_gpu.fogRamp, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);

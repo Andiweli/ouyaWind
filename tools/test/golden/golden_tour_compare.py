@@ -1,6 +1,6 @@
 """Sets our engine's tour (native run of cases/scratch/golden-tour.txt, DUMPTOUR) beside OpenMW's (golden_behave.py).
 
-    python tools/test/golden/golden_tour_compare.py [--log build/native-golden/sd/3ds/mw3ds/log.txt]
+    python tools/test/golden/golden_tour_compare.py [--log build/native-golden/sd/data/vitawind/log.txt]
         [--golden build/golden/openmw-tour.txt] [--show 12] [--only <text>] [--json build/golden/tour-diff.json]
         [--tribunal] [--bloodmoon]      (the add-ons' tour: openmw-tour-tribunal-bloodmoon.txt and its own diff file)
 
@@ -226,7 +226,7 @@ def compare_actors(cell, want, have, placed, out):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--log", type=Path, default=ROOT / "build" / "native-golden" / "sd" / "3ds" / "mw3ds" / "log.txt")
+    ap.add_argument("--log", type=Path, default=ROOT / "build" / "native-golden" / "sd" / "data" / "vitawind" / "log.txt")
     ap.add_argument("--golden", type=Path, default=None, help="OpenMW's tour (default: build/golden/openmw-tour.txt, "
                     "openmw-tour-tribunal-bloodmoon.txt with the add-ons)")
     ap.add_argument("--show", type=int, default=12)

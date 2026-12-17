@@ -122,7 +122,7 @@ def cast(t, effects, at=None, settle=2.0):
     for e in effects:
         sg.add_effect(t, e)
     t.step(f"MAKESPELL:{name}", 0.1)
-    sid = f"mw3ds_test_{name}"
+    sid = f"vwind_test_{name}"
     t.step(f"CASTAT:{at}:{sid}" if at else f"CAST:{sid}", 0.3)
     t.wait(settle)
     return sid

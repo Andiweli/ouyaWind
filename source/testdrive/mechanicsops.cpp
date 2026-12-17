@@ -1,6 +1,6 @@
 // Setup and action tokens (SETSKILL, BUY, CASTAT ...): the parts (ops*.cpp) in order
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -26,7 +26,7 @@ bool makeTestSpell(Session& s, const std::string& name, const std::vector<SpellE
 	sp.type = 0;
 	sp.effects = fx;
 	sp.cost = std::max(1, (int)s.madeSpellCost(fx));
-	sp.id = "mw3ds_test_" + lower(name);
+	sp.id = "vwind_test_" + lower(name);
 	sp.name = name;
 	w.game.spells[sp.id] = sp;
 	if (std::find(w.stats.spells.begin(), w.stats.spells.end(), sp.id) == w.stats.spells.end())
@@ -89,7 +89,7 @@ bool makeTestItem(Session& s, const std::string& base, const std::string& id, in
 	en.cost = 1;                    // a use costs 1 of the charge: with 999999 as good as endless
 	en.charge = charge;
 	en.effects = fx;
-	en.id = "mw3ds_ench_" + lower(id);
+	en.id = "vwind_ench_" + lower(id);
 	en.name = spaced(id);
 	Object item = *bo;
 	item.id = lower(id);

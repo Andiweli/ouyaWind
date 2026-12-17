@@ -1,7 +1,7 @@
 #pragma once
 
 // Dialogue topics and journals (OpenMW's ESM::Dialogue)
-#include <3ds/types.h>
+#include "platform/sys.hpp"
 #include <string>
 #include <unordered_map>
 #include <unordered_set>

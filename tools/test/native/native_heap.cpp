@@ -1,6 +1,6 @@
 // The memory checker's heap (build.py --mem: build\native-mem): malloc, free, realloc and calloc replaced by an arena
-// as big as the console's C++ heap (source/platform/heaps.cpp: 39 MB on an Old 3DS, NATIVE_OLD3DS=1; else the New 3DS's
-// 92 MB), so a run that needs more than the console has runs out where the console would, and fragmentation builds up
+// as big as the console's C++ heap (the Vita's 192 MB: platform/sys.hpp sysHeapBytes, NATIVE_HEAP_KB for another), so a
+// run that needs more than the console has runs out where the console would, and fragmentation builds up
 // as a long session's does. The C++ library's operator new comes here too (it calls malloc).
 //
 // Binned best fit with boundary tags and coalescing, after the dlmalloc the 3DS's newlib uses: not the same holes to
@@ -19,6 +19,7 @@
 #include <new>
 
 #include "components/debug/debuglog.hpp"
+#include "platform/sys.hpp"
 #include "platform/memstat.hpp"
 
 namespace
@@ -105,8 +106,7 @@ void init()
 	s_crtMalloc = (MallocFn)GetProcAddress(crt, "malloc");
 	s_crtFree = (FreeFn)GetProcAddress(crt, "free");
 	s_crtRealloc = (ReallocFn)GetProcAddress(crt, "realloc");
-	const char* o = getenv("NATIVE_OLD3DS");
-	size_t heap = o && o[0] == '1' ? (size_t)39 << 20 : (size_t)92380 * 1024;
+	size_t heap = sysHeapBytes();
 	s_base = (char*)VirtualAlloc(nullptr, heap, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 	if (!s_base)
 	{

@@ -1,5 +1,6 @@
 // A container's (or a corpse's, or a pickpocketed NPC's) items: take and put
 #include <cmath>
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 #include "components/debug/debuglog.hpp"
@@ -313,3 +314,5 @@ void Session::drawContainer()
 	}
 	(void)aKey;
 }
+
+float* Session::companionProfitOf(int ref) { return companionProfit(w, ref); }

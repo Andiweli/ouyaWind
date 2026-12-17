@@ -1,6 +1,6 @@
 // EXPECT values: stats, effects, formulas, prices, items
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -142,10 +142,10 @@ std::optional<bool> numberOfStats(Session& s, const std::string& what, const std
 	}
 	if (what == "spellcost" || what == "castchance")
 	{
-		// a spell by id, or one MAKESPELL made (mw3ds_test_<name>)
+		// a spell by id, or one MAKESPELL made (vwind_test_<name>)
 		auto sp = w.game.spells.find(lower(arg));
 		if (sp == w.game.spells.end())
-			sp = w.game.spells.find("mw3ds_test_" + lower(arg));
+			sp = w.game.spells.find("vwind_test_" + lower(arg));
 		if (sp == w.game.spells.end())
 			sp = w.game.spells.find(lower(spaced(arg)));
 		if (sp == w.game.spells.end())

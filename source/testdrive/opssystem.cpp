@@ -1,6 +1,7 @@
 // Tokens: memory, movies, alarms, dice, map, weather, console, screens, travel, barter
 #include <optional>
-#include <3ds.h>
+#include "platform/gpumem.hpp"
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -13,7 +14,6 @@
 #include "components/debug/debuglog.hpp"
 
 extern const char* g_playerBlock;
-extern "C" u32 __ctru_heap_size;
 #include "platform/linear.hpp"
 #include <malloc.h>
 #include "testdrive/testhelpers.hpp"
@@ -58,11 +58,11 @@ std::optional<bool> opsSystem(Session& s, const std::vector<std::string>& a)
 		held.clear();
 		int want = atoi(a[1].c_str());
 		if (verb == "MEMLEAVE")
-			want = std::max(0, (int)(linearSpaceFree() / 1024) - want);
+			want = std::max(0, (int)(gpuMemAvail() / 1024) - want);
 		for (int kb = want; kb > 0; kb -= 256)
 			if (void* p = lockedLinearAlloc(256 * 1024))
 				held.push_back(p);
-		logf("test: holding %d KB of linear memory, %lu KB free", (int)held.size() * 256, linearSpaceFree() / 1024);
+		logf("test: holding %d KB of linear memory, %lu KB free", (int)held.size() * 256, gpuMemAvail() / 1024);
 		return true;
 	}
 	// MEMREPORT: the heap each part of the game data takes, measured: a copy of it made and let go, the heap it took
@@ -121,13 +121,67 @@ std::optional<bool> opsSystem(Session& s, const std::vector<std::string>& a)
 		held.clear();
 		int want = atoi(a[1].c_str());
 		if (verb == "HEAPLEAVE")
-			want = std::max(0, (int)(((size_t)__ctru_heap_size - (size_t)mallinfo().uordblks) / 1024) - want);
+			want = std::max(0, (int)(((size_t)sysHeapBytes() - (size_t)mallinfo().uordblks) / 1024) - want);
 		for (int kb = want; kb > 0; kb -= 256)
 			if (void* p = malloc(256 * 1024))
 				held.push_back(p);
 		logf("test: holding %d KB of the heap, %d KB used", (int)held.size() * 256, mallinfo().uordblks / 1024);
 		return true;
 	}
+#ifdef __vita__
+	if (verb == "OPENS" && a.size() >= 2)
+	{
+		// OPENS:<n>: three threads open, read and close n FILEs each at once, every one read by a function of its own (no
+		// card, which would space them out): each must read its own letter (platform/vita/stdio.cpp: the C library handed
+		// two threads the same FILE)
+		struct Opener { char letter; int times, wrong = 0, failed = 0; SysThread* thread = nullptr; };
+		static const auto give = [](void* cookie, char* out, int n) {
+			memset(out, *(const char*)cookie, n);
+			return n;
+		};
+		static const auto work = [](void* arg) {
+			Opener& o = *(Opener*)arg;
+			for (int i = 0; i < o.times; i++)
+			{
+				char got[8] = {};
+				FILE* f = funopen(&o.letter, give, nullptr, nullptr, nullptr);
+				if (!f)
+				{
+					o.failed++;
+					continue;
+				}
+				setvbuf(f, nullptr, _IONBF, 0);
+				const bool whole = fread(got, 1, sizeof(got), f) == sizeof(got);
+				fclose(f);
+				o.wrong += !whole || got[0] != o.letter || got[7] != o.letter;
+			}
+		};
+		static const SysCore kCores[3] = { CORE_STREAM, CORE_AUDIO, CORE_MAIN };
+		Opener all[3];
+		const u64 from = sysTimeMs();
+		for (int k = 0; k < 3; k++)
+		{
+			all[k].letter = (char)('a' + k);
+			all[k].times = atoi(a[1].c_str());
+			if (!(all[k].thread = k < 2 ? sysThreadCreate(work, &all[k], 32 * 1024, 2, kCores[k], "mw-opens") : nullptr))
+				work(&all[k]);
+		}
+		int wrong = 0, failed = 0;
+		for (Opener& o : all)
+		{
+			if (o.thread)
+			{
+				sysThreadJoin(o.thread, -1);
+				sysThreadFree(o.thread);
+			}
+			wrong += o.wrong;
+			failed += o.failed;
+		}
+		logf("test: %d files opened by three threads in %llu ms: %d read wrong, %d not opened", 3 * all[0].times,
+			sysTimeMs() - from, wrong, failed);
+		return wrong || failed ? fail("OPENS: files opened by several threads got mixed up") : true;
+	}
+#endif
 	if (verb == "MOVIE" && a.size() >= 2)
 	{
 		// MOVIE:<name>: plays that movie (the intro movie is skipped in tests); EXPECT movieplaying says if it still runs.
@@ -203,7 +257,7 @@ std::optional<bool> opsSystem(Session& s, const std::vector<std::string>& a)
 	// wasn't written for; the seed is logged ("test: random seed <n>"), and SEED:<n> plays that run again
 	if (verb == "RANDSEED")
 	{
-		unsigned seed = (unsigned)(svcGetSystemTick() ^ (svcGetSystemTick() >> 32)) % 1000000u;
+		unsigned seed = (unsigned)(sysTick() ^ (sysTick() >> 32)) % 1000000u;
 		srand(seed);
 		logf("test: random seed %u", seed);
 		return true;

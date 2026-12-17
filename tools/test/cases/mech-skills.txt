@@ -218,7 +218,7 @@
 0.3 0 0 0 0 MAKESPELL:frenzy
 # (a sure cast: the roll is not what this checks)
 0.3 0 0 0 0 SETSKILL:illusion:100
-0.3 0 0 0 0 CASTAT:mudcrab:mw3ds_test_frenzy
+0.3 0 0 0 0 CASTAT:mudcrab:vwind_test_frenzy
 # (a mudcrab lands about one blow in eight: wait for one rather than a fixed while)
 90 0 0 0 0 UNTIL:skillprog:unarmored:gt:@0
 0.3 0 0 0 0 EXPECT:skillprog:unarmored:gt:@0

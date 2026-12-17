@@ -1,8 +1,10 @@
 // The loaded cells: entering, streaming exterior cells, memory, eviction
 #include "mwworld/worldimp.hpp"
+#include "mwrender/npcanimation.hpp"
+#include "platform/gpumem.hpp"
 #include "components/files/datapath.hpp"
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -10,7 +12,6 @@
 #include <cstring>
 
 #include "platform/linear.hpp"
-extern "C" u32 __ctru_heap_size;
 #include "platform/memstat.hpp"
 #include <malloc.h>
 #include "components/debug/debuglog.hpp"
@@ -268,6 +269,7 @@ bool World::cellExits(int ci, std::vector<DoorExit>& out)
 		DoorExit e;
 		e.outdoors = d.destHasGrid;
 		memcpy(e.pos, d.destPos, sizeof(e.pos));
+		e.yaw = d.destRot[2];
 		e.cell = d.destHasGrid ? -1 : cellIndex(d.destCell);
 		out.push_back(e);
 	};
@@ -295,14 +297,14 @@ bool World::ensureRefs(int cellIndex)
 	if (cellIndex < 0 || cells[cellIndex].refsLoaded)
 		return cellIndex >= 0;
 	ParsedRefs p;
-	u64 start = osGetTime();
+	u64 start = sysTimeMs();
 	if (!parseRefs(*this, cellIndex, p, fillLevel(cellIndex)))
 		return false;
 	appendRefs(*this, cellIndex, p);
 	LevelCell& lc = cells[cellIndex];
 	lc.reads++;
 	lc.askedBack |= time - lc.droppedAt < 60.0f;
-	logf("world: read %s objects (%d) in %llu ms%s", lc.file.c_str(), lc.refCount, osGetTime() - start,
+	logf("world: read %s objects (%d) in %llu ms%s", lc.file.c_str(), lc.refCount, sysTimeMs() - start,
 		lc.askedBack ? ", kept longer now (asked back soon after it went)" : "");
 	return true;
 }
@@ -423,11 +425,123 @@ Scene World::scene()
 	return s;
 }
 
+// ---- cells only to be seen (World::scenery)
+
+// A cell's geometry kept to be looked at: what isn't there now (taken, disabled) hidden for good, the doors where they
+// stand, its people and its collision let go. fresh: just read, its references still counted from the cell's first
+static void makeScenery(World& w, int index, LoadedCell* l, bool fresh)
+{
+	LevelCell& lc = w.cells[index];
+	const int base = fresh ? lc.refBase : 0;
+	Cell& c = l->cell;
+	auto there = [&](int ref) { return ref < 0 || ref >= (int)w.refs.size() || w.refs[ref].visible(); };
+	if (fresh)
+		for (int i = lc.refBase; i < lc.refBase + lc.refCount; i++)
+			if (!w.refs[i].visible())
+				for (auto& r : w.refs[i].ranges)
+				{
+					const MergedAt at = r.batch >= 0 && r.batch < (int)l->merged.size() ? l->merged[r.batch] : MergedAt();
+					if (at.batch >= 0 && at.batch < (int)c.batches.size() && c.batches[at.batch].indices
+						&& at.first + r.first + r.count <= c.batches[at.batch].numIndices)
+					{
+						u16* idx = c.batches[at.batch].indices + at.first + r.first;
+						std::fill(idx, idx + r.count, idx[0]);
+						gpuMemFlush(idx, r.count * 2);
+					}
+				}
+	for (auto& p : c.places)
+	{
+		// (one that isn't there: drawn nowhere, a placement's place in the list is its colours')
+		if (p.ref >= 0 && !there(p.ref + base))
+			for (int k = 0; k < 3; k++)
+				p.bmin[k] = p.bmax[k] = 1e8f;
+		p.ref = -1;
+	}
+	l->doorAt.clear();
+	for (auto& d : c.doors)
+	{
+		std::array<float, 12> at = {};
+		const int ref = d.ref + base;
+		if (ref >= 0 && ref < (int)w.refs.size() && w.refs[ref].visible())
+		{
+			const Ref& r = w.refs[ref];
+			C3D_Mtx m;
+			Mtx_Identity(&m);
+			Mtx_Translate(&m, r.pos[0], r.pos[1], r.pos[2], true);
+			Mtx_RotateX(&m, -r.rot[0], true);
+			Mtx_RotateY(&m, -r.rot[1], true);
+			Mtx_RotateZ(&m, -r.rot[2], true);
+			Mtx_RotateZ(&m, -r.doorAngle, true);
+			Mtx_Scale(&m, r.scale, r.scale, r.scale);
+			for (int k = 0; k < 3; k++)
+				at[k * 4] = m.r[k].x, at[k * 4 + 1] = m.r[k].y, at[k * 4 + 2] = m.r[k].z, at[k * 4 + 3] = m.r[k].w;
+		}
+		l->doorAt.push_back(at);               // (all zero: not there)
+	}
+	actorsFree(l->actors);
+	c.collision = CollisionMesh();
+	c.actors = {};
+	c.blockers = {};
+	l->glowRefs.clear();
+	l->lightRefs.clear();
+	lc.far = l;
+	w.scenery.push_back(l);
+}
+
+static void freeSceneryCell(World& w, int index)
+{
+	LoadedCell* l = w.cells[index].far;
+	if (!l)
+		return;
+	cellFree(l->cell, w.textures);
+	w.scenery.erase(std::remove(w.scenery.begin(), w.scenery.end(), l), w.scenery.end());
+	w.cells[index].far = nullptr;
+	delete l;
+}
+
+void World::freeScenery(int keepRadius)
+{
+	for (int i = (int)scenery.size() - 1; i >= 0; i--)
+	{
+		const LevelCell& l = cells[scenery[i]->index];
+		if (keepRadius < 0 || current < 0 || (!cells[current].interior
+			&& (abs(l.gx - cells[current].gx) > keepRadius || abs(l.gy - cells[current].gy) > keepRadius)))
+			freeSceneryCell(*this, scenery[i]->index);
+	}
+}
+
+// Room for more of it: what the loaded cells, the sounds and the menus may still ask for stays free
+static bool roomForScenery()
+{
+	return gpuMemAvail() > (32u << 20) && heapInUse() + (40u << 20) < sysHeapBytes();
+}
+
 // Makes a freshly loaded cell part of the world: its references find their meshes
+// How long the parts of a cell's joining take, told when they are more than a frame has to spare
+struct JoinTimes
+{
+	u64 at = sysTick();
+	std::string line;
+	float total = 0.0f;
+	void part(const char* name)
+	{
+		const u64 now = sysTick();
+		const float ms = (float)(now - at) * 1000.0f / kSysTickHz;
+		at = now;
+		total += ms;
+		char t[48];
+		snprintf(t, sizeof(t), " %s %.1f", name, ms);
+		if (ms >= 1.0f)
+			line += t;
+	}
+};
+
 static void integrateLevelCell(World& w, int index, LoadedCell* l)
 {
 	LevelCell& lc = w.cells[index];
+	JoinTimes times;
 	w.respawnCell(index);               // before it is live: revived actors come in standing
+	times.part("respawn");
 	// (water a script moved stays where it was put)
 	if (lc.interior)
 	{
@@ -435,6 +549,7 @@ static void integrateLevelCell(World& w, int index, LoadedCell* l)
 		if (wl != w.waterLevels.end())
 			moveCellWater(l->cell, wl->second);
 	}
+	freeSceneryCell(w, index);          // (seen until now)
 	lc.live = l;
 	lc.loadedAt = w.time;
 	w.loaded.push_back(l);
@@ -446,6 +561,7 @@ static void integrateLevelCell(World& w, int index, LoadedCell* l)
 	if (!lc.interior && w.time - lc.freedAt < 3.0f)
 		monitorOnce(("cellthrash:" + lc.file).c_str(), "%s was freed and loaded again within %.1f s", lc.file.c_str(),
 			w.time - lc.freedAt);
+	times.part("lists");
 	// Cell files number references within the cell
 	for (auto& a : l->actors.actors)
 		if (a.ref >= 0)
@@ -491,8 +607,11 @@ static void integrateLevelCell(World& w, int index, LoadedCell* l)
 			const Actor* placed = w.refs[i].look > 0 ? w.actorOf(i) : nullptr;
 			if (placed)
 				memcpy(tint, placed->tint, sizeof(tint));
+			const u64 from = sysTick();
 			w.detachActor(i);
 			w.attachSpawned(i, placed ? tint : nullptr);
+			if (sysTick() - from > kSysTickHz / 200)
+				logf("world: %s from its own library in %.1f ms", w.refs[i].id.c_str(), (float)(sysTick() - from) * 1000.0f / kSysTickHz);
 			continue;
 		}
 		w.syncActor(i);
@@ -513,12 +632,18 @@ static void integrateLevelCell(World& w, int index, LoadedCell* l)
 		if (r.obj && r.obj->recType == REC_LIGH && r.obj->lightRadius > 0 && !(r.obj->flags & 0x20))     // (LHDT 0x20: off by default)
 			l->lightRefs.push_back(i);
 	}
+	times.part("objects");
 	lc.lastUsed = ++w.useTick;
 	w.readMovedIn(index);
+	times.part("moved in");
 	for (int i : w.spawned)
 		if (w.placeOf(i) == index)
 			w.attachSpawned(i);
+	times.part("spawned");
 	w.rebuildLoadedLists();
+	times.part("loaded lists");
+	if (times.total > 10.0f)
+		logf("world: %s joined in %.1f ms:%s", lc.file.c_str(), times.total, times.line.c_str());
 }
 
 // The single free block of heap a cell read wants: 1.5 MB for its collision's arrays, the biggest it takes; 512 KB while
@@ -537,20 +662,27 @@ static bool cellLoadHasRoom()
 {
 	// (the arena's room counts only with some heap besides: a read's thread, its inflate and its object lists come from
 	// the heap. Down to a 16 KB block with the arena 3 MB free, an Old 3DS took every read for one there was room for)
-	return heapInUse() + (5u << 20) < __ctru_heap_size
+	return heapInUse() + (5u << 20) < sysHeapBytes()
 		&& (heapLargestBlock() >= cellHeapBlockNeeded() || (g_cellArena.largest() >= (3u << 20) && heapLargestBlock() >= 512u * 1024u));
 }
 
 // Reads a cell's files (safe on the streaming thread: touches nothing shared but the locked
 // linear heap and texture cache)
-static bool readLevelCell(const char* dataDir, const std::string& file, TextureCache& cache, LoadedCell* l)
+static bool readLevelCell(const char* dataDir, const std::string& file, TextureCache& cache, LoadedCell* l, bool scenery = false)
 {
 	g_heapProbeFailed = false;
 	CellScope scope;                  // (all it builds goes with the cell: the cells' arena, platform/cellarena.hpp)
-	if (!cellLoad(l->cell, dataDir, (file + ".cel").c_str(), cache) || (g_streamCancel && threadGetCurrent()))
+	if (!cellLoad(l->cell, dataDir, (file + ".cel").c_str(), cache) || (g_streamCancel && !sysIsMainThread()))
 	{
 		cellFree(l->cell, cache);
 		return false;
+	}
+	if (scenery)
+	{
+		// (nobody in it, nothing to walk on, and in as few draws as it can be: it is never nearer than a cell off)
+		l->cell.collision = CollisionMesh();
+		cellMerge(l->cell, 8192.0f, g_profile.detailScale, l->merged);
+		return true;
 	}
 	// A missing .act (actors.empty()) still loads the cell, as ever. A read that broke off midway
 	// (linear or heap memory short: readMesh / tryResize said no) frees the partials and fails the
@@ -563,7 +695,7 @@ static bool readLevelCell(const char* dataDir, const std::string& file, TextureC
 		cellFree(l->cell, cache);
 		return false;
 	}
-	if (threadGetCurrent())
+	if (!sysIsMainThread())
 		g_workerAt = "readLevelCell: actors read";
 	return true;
 }
@@ -598,11 +730,16 @@ struct StreamJob
 	const char* dataDir;
 	TextureCache* cache;
 	const World* world;
+	bool scenery = false;             // only to be seen (World::scenery)
 	bool parseObjects = false;        // the cell's objects weren't read yet: read them on the thread too
 	int level = 1;                    // ... their packs filled for this player level (World::fillLevel)
 	ParsedRefs objects;
 	bool objectsOk = false;
-	Thread thread = nullptr;
+	// Then, once the main thread has put its objects in and picked its creatures: those drawn from libraries of their own
+	struct Person { int ref; std::string lib; int skeleton; u8 tint[3]; };
+	std::vector<Person> people;
+	bool peopleAsked = false;
+	SysThread* thread = nullptr;
 	volatile bool done = false;
 	bool ok = false;
 	u64 started = 0;
@@ -616,10 +753,60 @@ static void streamWorker(void* arg)
 	if (j->parseObjects)
 		j->objectsOk = parseRefs(*j->world, j->index, j->objects, j->level);
 	g_workerAt = "readLevelCell";
-	j->ok = readLevelCell(j->dataDir, j->file, *j->cache, j->cell);
+	j->ok = readLevelCell(j->dataDir, j->file, *j->cache, j->cell, j->scenery);
 	g_workerAt = "done";
 	__sync_synchronize();
 	j->done = true;
+}
+
+// A wild creature is picked as its cell's objects come in, and its meshes are a file and its pictures, 20 to 120 ms on the
+// Vita: read as the cell joined, a cell with eight of them held the game up for a third of a second
+static void peopleWorker(void* arg)
+{
+	StreamJob* j = (StreamJob*)arg;
+	crashHandlerInstall(1);
+	g_workerAt = "its creatures";
+	static const float kPlace[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 };
+	for (auto& p : j->people)
+	{
+		if (g_streamCancel)
+			break;
+		int at = actorsAddFromLibrary(j->cell->actors, j->cell->cell, *j->cache, j->dataDir, p.lib, -1, p.skeleton, kPlace, p.tint);
+		if (at >= 0)
+			j->cell->ready.push_back({ p.ref, p.lib, p.skeleton, at });
+	}
+	g_workerAt = "done";
+	__sync_synchronize();
+	j->done = true;
+}
+
+// Those of the job's cell integrateLevelCell will draw from a library of their own, in the light each stands in
+static void askPeople(const World& w, StreamJob& j)
+{
+	auto ask = [&](int i, const u8* tint) {
+		StreamJob::Person p;
+		p.ref = i;
+		if (!ownLibrary(w, i, p.lib, p.skeleton))
+			return;
+		memcpy(p.tint, tint, sizeof(p.tint));
+		j.people.push_back(p);
+	};
+	const LevelCell& lc = w.cells[j.index];
+	const ActorSet& set = j.cell->actors;
+	for (int i = lc.refBase; i < lc.refBase + lc.refCount; i++)
+	{
+		const Ref& r = w.refs[i];
+		if (r.at >= 0 || r.actor < 0 || (!r.relib && r.look <= 0))
+			continue;
+		const u8* tint = set.cellLight;
+		for (const Actor& a : set.actors)
+			if (r.look > 0 && a.ref == i - lc.refBase)
+				tint = a.tint;
+		ask(i, tint);
+	}
+	for (int i : w.spawned)
+		if (w.refs[i].cell >= 0 && w.refs[i].actor >= 0 && w.placeOf(i) == j.index)
+			ask(i, set.cellLight);
 }
 
 // Takes in a finished (or, with wait, the running) job: integrates the cell if it's still wanted
@@ -631,23 +818,50 @@ static void finishStreamJob(World& w, bool wait)
 	MARK("finishStreamJob: join");
 	// (in steps: the streaming thread that runs out of memory waits for the main thread to give some back,
 	// Session::relieveMemory, instead of the two waiting on each other for good)
-	while (threadJoin(j->thread, 100000000ULL) != 0)          // (a timeout is not an R_FAILED result)
+	while (!sysThreadJoin(j->thread, 100000000LL))
 		if (g_memoryLow && w.memoryLowHook)
 			w.memoryLowHook(false);
 	MARK("finishStreamJob: integrate");
-	threadFree(j->thread);
+	sysThreadFree(j->thread);
 	w.streamJob = nullptr;
-	if (j->parseObjects && j->objectsOk)
+	if (j->parseObjects && j->objectsOk && !j->peopleAsked)
 		appendRefs(w, j->index, j->objects);            // no-op if they were read meanwhile
+	if (j->ok && j->peopleAsked && g_streamCancel)
+	{
+		actorsFree(j->cell->actors);
+		cellFree(j->cell->cell, w.textures);
+		j->ok = false;
+	}
 	const LevelCell& c = w.cells[j->index];
 	const LevelCell* here = w.current >= 0 ? &w.cells[w.current] : nullptr;
-	bool wanted = here && !here->interior && abs(c.gx - here->gx) <= 1 && abs(c.gy - here->gy) <= 1 && !c.live
+	const int reach = j->scenery ? g_profile.sceneryCells : 1;
+	bool wanted = here && !here->interior && abs(c.gx - here->gx) <= reach && abs(c.gy - here->gy) <= reach && !c.live
 		&& c.refsLoaded;
-	if (j->ok && wanted)
+	if (j->ok && wanted && !j->scenery && !wait && !j->peopleAsked)
+	{
+		j->peopleAsked = true;
+		askPeople(w, *j);
+		j->done = false;
+		j->thread = j->people.empty() ? nullptr : sysThreadCreate(peopleWorker, j, 64 * 1024, 1, CORE_STREAM, "mw-people");
+		if (j->thread)
+		{
+			w.streamJob = j;
+			return;
+		}
+	}
+	if (j->ok && wanted && j->scenery)
+	{
+		freeSceneryCell(w, j->index);      // (one left behind as it was: this is it joined)
+		makeScenery(w, j->index, j->cell, true);
+		logf("world: %s in sight in %llu ms (%d cells past the loaded), textures %lu KB, linear free %lu KB, heap used %d KB",
+			j->file.c_str(), sysTimeMs() - j->started, (int)w.scenery.size(), w.textures.bytes / 1024, gpuMemAvail() / 1024,
+			(int)(heapUsedLately() / 1024));
+	}
+	else if (j->ok && wanted && !j->scenery)
 	{
 		integrateLevelCell(w, j->index, j->cell);
 		logf("world: streamed %s in %llu ms (in the background), textures %lu KB, linear free %lu KB, heap used %d KB",
-			j->file.c_str(), osGetTime() - j->started, w.textures.bytes / 1024, linearSpaceFree() / 1024, mallinfo().uordblks / 1024);
+			j->file.c_str(), sysTimeMs() - j->started, w.textures.bytes / 1024, gpuMemAvail() / 1024, (int)(heapUsedLately() / 1024));
 	}
 	else
 	{
@@ -661,17 +875,18 @@ static void finishStreamJob(World& w, bool wait)
 		else
 		{
 			logf("world: failed to load %s", j->file.c_str());
-			w.streamRetryAt = osGetTime() + 1500;       // (not the same read again every frame: it failed on memory)
+			w.streamRetryAt = sysTimeMs() + 1500;       // (not the same read again every frame: it failed on memory)
 		}
 		delete j->cell;
 	}
 	delete j;
 }
 
-static void startStreamJob(World& w, int index)
+static void startStreamJob(World& w, int index, bool scenery = false)
 {
 	StreamJob* j = new StreamJob();
 	j->index = index;
+	j->scenery = scenery;
 	j->cell = new LoadedCell();
 	j->cell->index = index;
 	j->file = w.cells[index].file;
@@ -680,15 +895,9 @@ static void startStreamJob(World& w, int index)
 	j->world = &w;
 	j->parseObjects = !w.cells[index].refsLoaded;
 	j->level = w.fillLevel(index);
-	j->started = osGetTime();
-	// Below the main thread's priority: it runs while the main thread waits for the GPU. An Old 3DS has one core for
-	// the game, so there it goes to the system core (up to half of it, APT_SetAppCpuTimeLimit in engine.cpp) and reads in
-	// parallel; on the game's core if that can't be had
-	s32 prio = 0x30;
-	svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
-	j->thread = g_sysCoreThreads ? threadCreate(streamWorker, j, 64 * 1024, prio + 1, 1, false) : nullptr;
-	if (!j->thread)
-		j->thread = threadCreate(streamWorker, j, 64 * 1024, prio + 1, -2, false);
+	j->started = sysTimeMs();
+	// On a core of its own (the Vita's second), a step below the main thread's priority
+	j->thread = sysThreadCreate(streamWorker, j, 64 * 1024, 1, CORE_STREAM, "mw-stream");
 	if (j->thread)
 		w.streamThreaded = true;
 	if (!j->thread && heapLargestBlock() < 256u * 1024u)
@@ -699,6 +908,18 @@ static void startStreamJob(World& w, int index)
 			(unsigned)(heapLargestBlock() / 1024));
 		g_memoryLow = true;
 		delete j->cell;
+		delete j;
+		return;
+	}
+	if (!j->thread && scenery)
+	{
+		if (w.ensureRefs(index) && readLevelCell(w.dataDir, j->file, w.textures, j->cell, true))
+		{
+			makeScenery(w, index, j->cell, true);
+			logf("world: %s in sight (%d cells past the loaded), linear free %lu KB", j->file.c_str(), (int)w.scenery.size(), gpuMemAvail() / 1024);
+		}
+		else
+			delete j->cell;
 		delete j;
 		return;
 	}
@@ -733,7 +954,8 @@ static bool goOnInLoadedCell(World& w, int i, int index)
 	return true;
 }
 
-static void unloadLevelCell(World& w, int index)
+// keep: its geometry stays to be seen
+static void unloadLevelCell(World& w, int index, bool keep = false)
 {
 	MARK("unloadLevelCell");
 	LevelCell& lc = w.cells[index];
@@ -766,15 +988,20 @@ static void unloadLevelCell(World& w, int index)
 			w.refs[i].anim = w.refs[i].cellActor = -1;
 			w.refs[i].ai = AI_IDLE;
 		}
-	actorsFree(lc.live->actors);
-	cellFree(lc.live->cell, w.textures);
 	for (size_t i = 0; i < w.loaded.size(); i++)
 		if (w.loaded[i] == lc.live)
 		{
 			w.loaded.erase(w.loaded.begin() + i);
 			break;
 		}
-	delete lc.live;
+	if (keep && !lc.far)
+		makeScenery(w, index, lc.live, false);
+	else
+	{
+		actorsFree(lc.live->actors);
+		cellFree(lc.live->cell, w.textures);
+		delete lc.live;
+	}
 	lc.live = nullptr;
 	lc.freedAt = w.time;
 	w.rebuildLoadedLists();
@@ -787,6 +1014,13 @@ void World::waitForStream()
 
 bool World::dropFarthestLiveNeighbour()
 {
+	if (!scenery.empty())
+	{
+		logf("memory: %d cells past the loaded let go", (int)scenery.size());
+		freeScenery(-1);
+		sceneryRetryAt = time + 60.0f;
+		return true;
+	}
 	if (current < 0 || cells[current].interior)
 		return false;
 	int gx = cells[current].gx, gy = cells[current].gy;
@@ -812,14 +1046,16 @@ bool World::dropFarthestLiveNeighbour()
 
 void World::freeAll()
 {
-	u64 t0 = osGetTime();
+	u64 t0 = sysTimeMs();
 	bool streaming = streamJob != nullptr;
 	const char* streamAt = g_workerAt;
 	g_streamCancel = true;
 	finishStreamJob(*this, true);
+	npcPiecesStop(*this);
 	g_streamCancel = false;
-	u64 t1 = osGetTime();
+	u64 t1 = sysTimeMs();
 	int n = (int)loaded.size();
+	freeScenery(-1);
 	while (!loaded.empty())
 	{
 		LoadedCell* l = loaded.back();
@@ -832,7 +1068,7 @@ void World::freeAll()
 			loaded.pop_back();
 		}
 	}
-	logf("world: freed %d cells in %llu ms (%s %llu ms%s%s)", n, osGetTime() - t1, streaming ? "the cell streaming in stopped in"
+	logf("world: freed %d cells in %llu ms (%s %llu ms%s%s)", n, sysTimeMs() - t1, streaming ? "the cell streaming in stopped in"
 		: "nothing streaming,", t1 - t0, streaming ? ", it was at " : "", streaming ? streamAt : "");
 }
 
@@ -853,7 +1089,7 @@ bool World::enterCell(int index)
 		if (in)
 			loadCellsNear(player.feet, kExteriorFogStart);
 		logf("world: outside in %s (%d cells loaded), linear free %lu KB", cells[current].name.c_str(),
-			(int)loaded.size(), linearSpaceFree() / 1024);
+			(int)loaded.size(), gpuMemAvail() / 1024);
 		return in;
 	}
 	finishStreamJob(*this, true);
@@ -861,16 +1097,22 @@ bool World::enterCell(int index)
 	for (int i = (int)loaded.size() - 1; i >= 0; i--)
 		if (loaded[i]->index != index)
 		{
-			unloadLevelCell(*this, loaded[i]->index);
+			// (what was round the door outside stays to be seen on the way out, while there is plenty of room)
+			unloadLevelCell(*this, loaded[i]->index, g_profile.sceneryCells > 1 && !cells[loaded[i]->index].interior && roomForScenery());
 			freed = true;
 		}
+	if (!scenery.empty() && !roomForScenery())
+	{
+		freeScenery(-1);
+		freed = true;
+	}
 	// The cells just left give their memory back only once the GPU is done with them: now, before this one is
 	// read (a busy town left for a shop had the shop's first textures fail, drawn plain until it was entered again)
 	if (freed)
 		linearReclaim();
 	bool ok = loadLevelCell(*this, index);
 	logf("world: entered %s (%d refs), textures %lu KB, linear free %lu KB", cells[index].name.c_str(),
-		cells[index].refCount, textures.bytes / 1024, linearSpaceFree() / 1024);
+		cells[index].refCount, textures.bytes / 1024, gpuMemAvail() / 1024);
 	return ok;
 }
 
@@ -944,10 +1186,13 @@ void World::streamExterior(bool all)
 		{
 			if (!l.interior)
 				handOverWalkers(*this, loaded[i]->index, c);
-			unloadLevelCell(*this, loaded[i]->index);
+			unloadLevelCell(*this, loaded[i]->index, !l.interior && abs(l.gx - c.gx) <= g_profile.sceneryCells
+				&& abs(l.gy - c.gy) <= g_profile.sceneryCells && g_profile.sceneryCells > 1 && roomForScenery());
 			freed = true;
 		}
 	}
+	if (!scenery.empty())
+		freeScenery(g_profile.sceneryCells > 1 ? g_profile.sceneryCells : -1);
 	// Where the player is heading: the feet's way since the last look, eased over about half a second (a door or a
 	// teleport, a jump of more than a cell's half, starts it over)
 	float dt = time - streamFeetAt;
@@ -1037,6 +1282,26 @@ void World::streamExterior(bool all)
 	if (best < 0)
 	{
 		streamWanted = -1;
+		// All nine in: the cells past them, to be seen, the nearest ahead first
+		if (all || streamJob || freed || streamPaused || g_profile.sceneryCells < 2 || sysTimeMs() < streamRetryAt
+			|| time < sceneryRetryAt || !roomForScenery())
+			return;
+		for (int dy = -g_profile.sceneryCells; dy <= g_profile.sceneryCells; dy++)
+			for (int dx = -g_profile.sceneryCells; dx <= g_profile.sceneryCells; dx++)
+			{
+				int ci = gridCell(c.gx + dx, c.gy + dy);
+				if (std::max(abs(dx), abs(dy)) < 2 || ci < 0 || cells[ci].live || (cells[ci].far && !cells[ci].far->merged.empty()))
+					continue;
+				// (those that aren't there at all first, then those left behind in all their pieces)
+				float e, s = score(ci, &e) + (cells[ci].far ? 1e6f : 0.0f);
+				if (s < bestScore)
+				{
+					bestScore = s;
+					best = ci;
+				}
+			}
+		if (best >= 0)
+			startStreamJob(*this, best, true);
 		return;
 	}
 	int ci = best;
@@ -1084,9 +1349,9 @@ void World::streamExterior(bool all)
 	// with Seyda Neen's nine cells in, and the actors, the cells' last batches (white walls), the item icons and a
 	// book's pages had none. The neighbours past it wait (the distant land stands in), as for the heap
 	static bool noLinearNoted = false;
-	bool linearRoom = !g_profile.streamWaitsForBlock || linearSpaceFree() >= (5u << 20);
+	bool linearRoom = !g_profile.streamWaitsForBlock || gpuMemAvail() >= (5u << 20);
 	if (!linearRoom && !noLinearNoted)
-		logf("world: %lu KB of linear memory left: the neighbouring cells wait for room", (unsigned long)(linearSpaceFree() / 1024));
+		logf("world: %lu KB of linear memory left: the neighbouring cells wait for room", (unsigned long)(gpuMemAvail() / 1024));
 	noLinearNoted = !linearRoom;
 	room = room && linearRoom;
 	if (room)
@@ -1130,7 +1395,7 @@ void World::streamExterior(bool all)
 			return;
 		}
 	}
-	if (!streamJob && !freed && room && !streamPaused && osGetTime() >= streamRetryAt)
+	if (!streamJob && !freed && room && !streamPaused && sysTimeMs() >= streamRetryAt)
 		startStreamJob(*this, ci);
 }
 
@@ -1207,7 +1472,6 @@ bool Session::refInUse(int ri) const
 	return false;
 }
 
-extern "C" u32 __ctru_heap_size;
 
 int Session::refBudget() const
 {
@@ -1215,8 +1479,8 @@ int Session::refBudget() const
 	// The heap filling up (past four fifths): fewer still, whatever the console. The heap outside the arenas: objects live
 	// there, not in a cell's arena room (counted as free, it kept an Old 3DS 5000 objects where it had kept 2000, and the
 	// heap the rest of the game has was cut into small pieces)
-	size_t arenas = g_cellArena.size() + g_scriptArena.size(), used = mallinfo().uordblks;
-	if (used > arenas && used - arenas > (__ctru_heap_size - arenas) / 5 * 4)
+	size_t arenas = g_cellArena.size() + g_scriptArena.size(), used = heapUsedLately();
+	if (used > arenas && used - arenas > (sysHeapBytes() - arenas) / 5 * 4)
 		budget = std::min(budget, w.refsInMemory() * 3 / 4);
 	return budget;
 }
@@ -1258,7 +1522,7 @@ void Session::relieveMemory(bool force)
 {
 	// (at most a few times a second: while nothing more can go, every frame would scan the cells again)
 	static u64 last = 0;
-	u64 now = osGetTime();
+	u64 now = sysTimeMs();
 	if (!force && now - last < 250)
 		return;
 	last = now;

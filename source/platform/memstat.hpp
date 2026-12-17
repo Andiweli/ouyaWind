@@ -16,6 +16,9 @@
 size_t heapLargestBlock();
 // The heap in use, the cells' arena counted by what is in it (the heap holds all of it, the spare part free for cells)
 size_t heapInUse();
+// The heap used, in bytes, from the last time it was measured (heapInUse, or here when that is half a minute old): what a
+// check made in play asks. Measuring walks every block, some 10 ms of the Vita's heap
+size_t heapUsedLately();
 // The heap's map in a line (the PC memory checker's heap only: tools/test/native/native_heap.cpp); false where there is none
 bool heapMapLine(char* out, size_t n);
 // The heap's free space by the size of its holes, KB: under 16 KB, 16 to 256 KB, 256 KB to 1.5 MB, more (the PC memory

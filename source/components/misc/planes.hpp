@@ -3,7 +3,7 @@
 #include <cstring>
 #include <vector>
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 
 // Cell format 7 stores arrays of fixed-size records as byte planes (byte 0 of every record, then
 // byte 1, ...) after replacing chosen integer fields by their difference from the previous record:

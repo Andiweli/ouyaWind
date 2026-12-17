@@ -3,7 +3,7 @@
 #endif
 #include "components/files/zfile.hpp"
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -58,10 +58,10 @@ char* zreadAll(const char* path, size_t* sizeOut)
 
 // fmemopen doesn't own its buffer: remember which buffer belongs to which stream
 static std::map<FILE*, char*> s_buffers;
-static LightLock s_lock = 1;         // unlocked (LightLock_Init sets 1)
+static SysLock s_lock = {};         // (zeroed: ready and unlocked)
 
-#ifdef __3DS__
-// On the 3DS a compressed file is inflated as it is read: a stream holds zlib's state and a small input buffer
+#ifdef __vita__
+// On the console a compressed file is inflated as it is read: a stream holds zlib's state and a small input buffer
 // (~60 KB) instead of the whole inflated file. A 3 MB cell file inflated whole needed 3 MB in one block next to the
 // compressed copy at the busiest moment (a cell arriving), which a fragmented Old 3DS heap couldn't give
 // (zlib's -4 and the cell missing). Readers only read forward (fseek ahead is a skip)
@@ -144,9 +144,9 @@ int zstreamClose(void* cookie)
 	inflateEnd(&s->z);
 	fclose(s->raw);
 	free(s);
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	s_streams--;
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 	return 0;
 }
 }
@@ -154,7 +154,7 @@ int zstreamClose(void* cookie)
 
 FILE* zopen(const char* path)
 {
-#ifdef __3DS__
+#ifdef __vita__
 	{
 		FILE* raw = fopen(path, "rb");
 		if (!raw)
@@ -189,9 +189,9 @@ FILE* zopen(const char* path)
 			// Unbuffered: stdio's buffer would read ahead of what the caller has, and its fseek then asks this stream
 			// to go back (a cookie stream gets no in-buffer seek), which it can't
 			setvbuf(f, nullptr, _IONBF, 0);
-			LightLock_Lock(&s_lock);
+			sysLock(&s_lock);
 			s_streams++;
-			LightLock_Unlock(&s_lock);
+			sysUnlock(&s_lock);
 			return f;
 		}
 		// stored as it is: the file itself
@@ -210,9 +210,9 @@ FILE* zopen(const char* path)
 		free(data);
 		return nullptr;
 	}
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	s_buffers[f] = data;
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 	return f;
 }
 
@@ -221,24 +221,24 @@ void zclose(FILE* f)
 	if (!f)
 		return;
 	fclose(f);
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	auto it = s_buffers.find(f);
 	if (it != s_buffers.end())
 	{
 		free(it->second);
 		s_buffers.erase(it);
 	}
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 }
 
 // Debug: streams opened with zopen and not yet closed
 int zOpenCount()
 {
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	int n = (int)s_buffers.size();
-#ifdef __3DS__
+#ifdef __vita__
 	n += s_streams;
 #endif
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 	return n;
 }

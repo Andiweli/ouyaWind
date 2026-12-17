@@ -1,4 +1,4 @@
-"""Runs mw3ds.3dsx in Azahar and captures what it draws, via the app's own screenshots.
+"""Runs vitawind.3dsx in Azahar and captures what it draws, via the app's own screenshots.
     python tools/test/run_emu.py                 one shot (both screens) after 3 s -> build/emu-shot.png
     python tools/test/run_emu.py --cams spawn "x y z yaw pitch" ...
                                                  one top-screen shot per pose, tiled 2-wide -> build/emu-cams.png
@@ -65,9 +65,9 @@ def _montage(shots, out):
 def run(cams=None, inputs=None, wait=60, keep=False, start=None, data="out/data", app="", emu="", fast=False, old3ds=False,
         stereo=False):
     """Runs one emulator session; returns the lines it printed."""
-    emu_dir = Path(emu or mwtools.get_env("MW3DS_EMU_DIR", "the Azahar folder"))
-    app_path = Path(app) if app else ROOT / "mw3ds.3dsx"
-    sd = emu_dir / "user" / "sdmc" / "3ds" / "mw3ds"
+    emu_dir = Path(emu or mwtools.get_env("VITAWIND_EMU_DIR", "the Azahar folder"))
+    app_path = Path(app) if app else ROOT / "vitawind.3dsx"
+    sd = emu_dir / "user" / "sdmc" / "data" / "vitawind"
     log = sd / "log.txt"
     data_dir = ROOT / data
     out_lines = []

@@ -3,7 +3,11 @@
 
 #include "platform/linear.hpp"
 
-#include <3ds.h>
+#include "platform/sys.hpp"
+#include "platform/audioout.hpp"
+#include "mwsound/mixer.hpp"
+#include "mwsound/decoder.hpp"
+#include "components/vfs/manager.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -95,37 +99,152 @@ struct CachedSound
 
 static std::unordered_map<std::string, CachedSound> s_cache;
 static u32 s_cacheBytes = 0;
-// Decoded sounds kept in linear memory (voices, effects), the least recently used freed past this. An Old 3DS has
-// 22 MB of linear memory for everything (platform/heaps.cpp): its cache is a third as big, or the voices heard on a walk
-// through town took the room the next cells' textures needed
+// Decoded sounds kept in memory (voices, effects), the least recently used freed past g_profile.soundCacheBytes. The
+// mixer reads them on the CPU (mwsound/mixer.hpp): ordinary heap, freed as soon as no channel plays them
 
-static const int kFxChannels = 23;          // 0..22 effects and voices, 23 music (the DSP has 24)
+static const int kFxChannels = 23;          // 0..22 effects and voices, 23 music (the mixer has 24)
 static const int kMusicChannel = 23;
 
 struct Channel
 {
-	ndspWaveBuf buf;
-	ndspAdpcmData adpcm;           // the DSP's start (and loop) state: the first frame's header, no history
+	MixBuffer buf = {};
+	MixAdpcmStart adpcm = {};      // the decoder's start (and loop) state: the first frame's header, no history
 	std::string file;
 	bool active = false;
+	bool waiting = false;          // its sound is still on its way (the loader): started when it is here
+	bool loop = false;
+	float volume = 0.0f, pan = 0.0f, pitch = 1.0f;
 };
 static Channel s_channels[kFxChannels];
 
-// Music streaming
-static const int kStreamBufs = 3;
-static const u32 kStreamSamples = 16384;
-static const u32 kStreamFrames = 1170;      // a 'SND3' buffer: 16380 samples in 9360 bytes (whole frames)
+// ---- the loader: sounds read and decoded, and music files read, on a thread of their own (the sound's core). A voice line
+// takes some 90 ms, five frames, and did so on the main thread each time someone spoke. The PC build has no threads: it
+// loads on the spot
+struct LoadJob
+{
+	std::string file;
+	bool music = false;            // the file's bytes as they are (a SoundStream's)
+	bool ok = false;
+	std::string source, error;     // what was read for it (a .wav's .mp3); why not
+	PcmSound pcm;
+	std::vector<u8> bytes;
+};
+static SysThread* s_loader = nullptr;
+static volatile bool s_loaderStop = false;
+static SysLock s_loadLock = {};
+static std::vector<LoadJob*> s_toLoad, s_loaded;
+static std::string s_loading;                    // the one the thread has now
+
+static bool readOriginal(const std::string& file, LoadJob& j);
+
+static void loaderThread(void*)
+{
+	while (!s_loaderStop)
+	{
+		LoadJob* j = nullptr;
+		sysLock(&s_loadLock);
+		if (!s_toLoad.empty())
+		{
+			j = s_toLoad.front();
+			s_toLoad.erase(s_toLoad.begin());
+			s_loading = j->file;
+		}
+		sysUnlock(&s_loadLock);
+		if (!j)
+		{
+			sysSleepNs(4000000LL);
+			continue;
+		}
+		if (j->music)
+		{
+			j->source = j->file;
+			j->ok = Vfs::read(j->file, j->bytes);
+		}
+		else
+			j->ok = readOriginal(j->file, *j);
+		sysLock(&s_loadLock);
+		s_loaded.push_back(j);
+		s_loading.clear();
+		sysUnlock(&s_loadLock);
+	}
+}
+
+// Asked for once, however often (the voices before the effects' preloads and the music)
+static void loadLater(const std::string& file, bool music, bool first)
+{
+	SysLockGuard<SysLock> g(&s_loadLock);
+	if (s_loading == file)
+		return;
+	for (LoadJob* j : s_loaded)
+		if (j->file == file)
+			return;
+	for (size_t i = 0; i < s_toLoad.size(); i++)
+		if (s_toLoad[i]->file == file)
+		{
+			if (first)
+				std::rotate(s_toLoad.begin(), s_toLoad.begin() + i, s_toLoad.begin() + i + 1);
+			return;
+		}
+	auto* j = new LoadJob();
+	j->file = file;
+	j->music = music;
+	s_toLoad.insert(first ? s_toLoad.begin() : s_toLoad.end(), j);
+}
+
+// What has been asked for and not yet taken, forgotten (a new session, the quit)
+static void loaderDrop()
+{
+	for (;;)
+	{
+		sysLock(&s_loadLock);
+		for (LoadJob* j : s_toLoad)
+			delete j;
+		s_toLoad.clear();
+		for (LoadJob* j : s_loaded)
+			delete j;
+		s_loaded.clear();
+		const bool busy = !s_loading.empty();
+		sysUnlock(&s_loadLock);
+		if (!busy)
+			return;
+		sysSleepNs(2000000LL);
+	}
+}
+
+// Morrowind's own sounds (Data Files, read as the game ships them: mwsound/decoder.hpp) are named by their path there
+// ("Sound/Fx/magic/conjH.wav", "Music/Explore/mx_explore_1.mp3"); the 3DS converter's by their .snd name
+static bool isDataFilesPath(const std::string& f)
+{
+	size_t n = f.size();
+	if (n < 4)
+		return false;
+	std::string e = f.substr(n - 4);
+	for (char& c : e)
+		c = (char)tolower((unsigned char)c);
+	return e == ".wav" || e == ".mp3";
+}
+
+// Music streaming: a ring of small buffers, filled a couple a frame in the order they play. (Three buffers of 0.74 s each
+// took 18 ms of a frame to decode, a dropped frame every second and a half for as long as music played.) An MP3's hold
+// 2048 stereo frames, 46 ms at 44 kHz and about a millisecond to decode: three seconds in all, for what keeps the main
+// thread away meanwhile
+static const int kStreamBufs = 64, kStreamAtOnce = 2, kStreamAtStart = 12;
+static const u32 kStreamSamples = 4096;
+static const u32 kStreamDataSamples = 4096;
+static int s_streamNext = 0;                // the buffer to fill next: they are queued round and round
+static SoundStream s_musicStream;
+static const u32 kStreamFrames = 292;       // a 'SND3' buffer: 4088 samples in 2336 bytes (whole frames)
 static s16* s_streamData[kStreamBufs];
-static ndspWaveBuf s_streamBuf[kStreamBufs];
+static MixBuffer s_streamBuf[kStreamBufs];
 static FILE* s_musicFile = nullptr;
 static std::vector<std::string> s_playlist;
 static size_t s_track = 0;
 static bool s_musicLoop = true;       // audioMusicPlay's loop
 static bool s_musicAdpcm = false;
-static bool s_musicDsp = false;       // 'SND3': frames go to the DSP as they are
+static bool s_musicDsp = false;       // 'SND3': frames go to the mixer as they are
 static u16 s_musicCoefs[16];
-static ndspAdpcmData s_musicStart;
-static bool s_musicFirst = false;     // the next buffer is the track's first (the DSP's state starts over)
+static MixAdpcmStart s_musicStart;
+static bool s_musicFirst = false;     // the next buffer is the track's first (the decoder's state starts over)
 static u32 s_musicLeft = 0;
 static AdpcmState s_musicState;
 static float s_musicVolume = 0.35f;
@@ -151,29 +270,18 @@ int audioDeniedCount() { return s_denied; }
 bool audioInit(const char* dataDir)
 {
 	s_dataDir = dataDir;
-	Result rc = ndspInit();
-	// No dspfirm.cdc on an emulator (Azahar, Citra): it does the DSP's work itself and never runs the firmware, but ndsp
-	// won't start without one, and a player with no 3DS has none to dump. Handed a blank one there, the game has sound.
-	// Never on a console, where the DSP would run it: only where the Citra family's own system info query answers
-	// (type 0x20000, which a real 3DS rejects)
-	s64 emulator = 0;
-	if (R_FAILED(rc) && R_SUCCEEDED(svcGetSystemInfo(&emulator, 0x20000, 0)) && emulator == 1)
+	mixerInit();
+	if (!audioOutStart())
 	{
-		static u8 blankFirmware[4096];
-		ndspUseComponent(blankFirmware, sizeof(blankFirmware), 0xFF, 0xFF);
-		rc = ndspInit();
-		logf("audio: an emulator with no dspfirm.cdc: a blank firmware handed to it, %s", R_SUCCEEDED(rc) ? "started" : "still no sound");
-	}
-	if (R_FAILED(rc))
-	{
-		logf("audio: ndspInit failed (%08lX) - no DSP firmware? Dump it with DSP1 to /3ds/dspfirm.cdc", rc);
+		logf("audio: no sound output: the game goes on silent");
 		return false;
 	}
-	ndspSetOutputMode(NDSP_OUTPUT_STEREO);
 	for (int i = 0; i < kStreamBufs; i++)
-		s_streamData[i] = (s16*)lockedLinearAlloc(kStreamSamples * 2);
+		s_streamData[i] = (s16*)malloc(kStreamDataSamples * 2);
 	s_enabled = true;
-	logf("audio: ready");
+	s_loaderStop = false;
+	s_loader = sysThreadCreate(loaderThread, nullptr, 96 * 1024, 4, CORE_AUDIO, "mw-sounds");
+	logf("audio: ready%s", s_loader ? ", sounds loaded on their own thread" : "");
 	return true;
 }
 
@@ -185,12 +293,17 @@ unsigned audioCacheBytes()
 // A session ending (loading a save): the decoded sounds go, so the next session doesn't load its own on top
 void audioCacheClear()
 {
+	if (s_loader)
+		loaderDrop();
+	for (Channel& c : s_channels)
+		if (c.waiting)
+			c.waiting = c.active = false;
 	if (!s_enabled)
 		return;
 	for (int i = 0; i < kMusicChannel; i++)
-		ndspChnReset(i);
+		mixerReset(i);
 	for (auto& c : s_cache)
-		lockedLinearFree(c.second.data);
+		free(c.second.data);
 	s_cache.clear();
 	s_cacheBytes = 0;          // (left counting the freed sounds, the cache was "full" for the next session)
 }
@@ -200,22 +313,31 @@ void audioExit()
 	if (!s_enabled)
 		return;
 	for (int i = 0; i <= kMusicChannel; i++)
-		ndspChnReset(i);
+		mixerReset(i);
+	if (s_loader)
+	{
+		s_loaderStop = true;
+		sysThreadJoin(s_loader, -1);
+		sysThreadFree(s_loader);
+		s_loader = nullptr;
+		loaderDrop();
+	}
+	audioOutStop();
 	if (s_musicFile)
 		fclose(s_musicFile);
+	s_musicStream.close();
 	for (auto& c : s_cache)
-		lockedLinearFree(c.second.data);
+		free(c.second.data);
 	s_cache.clear();
 	for (int i = 0; i < kStreamBufs; i++)
-		lockedLinearFree(s_streamData[i]);
-	ndspExit();
+		free(s_streamData[i]);
 	s_enabled = false;
 }
 
 static bool inUse(const std::string& file)
 {
 	for (auto& c : s_channels)
-		if (c.active && c.file == file && c.buf.status != NDSP_WBUF_DONE)
+		if (c.active && c.file == file && c.buf.status != MIXBUF_DONE)
 			return true;
 	return false;
 }
@@ -232,9 +354,71 @@ static void evict(u32 incoming, u32 limit)
 		if (oldest == s_cache.end())
 			return;
 		s_cacheBytes -= oldest->second.bytes;
-		lockedLinearFree(oldest->second.data);
+		free(oldest->second.data);
 		s_cache.erase(oldest);
 	}
+}
+
+// A sound from Data Files, decoded to mono PCM16 and kept. A .wav that isn't there plays its .mp3, as Morrowind's own
+// lookup does (many voice lines are named .wav in the game's records and shipped as .mp3)
+static bool readOriginal(const std::string& file, LoadJob& j)
+{
+	std::vector<u8> bytes;
+	j.source = file;
+	if (!Vfs::read(j.source, bytes))
+	{
+		j.source = j.source.substr(0, j.source.size() - 4) + ".mp3";
+		if (!Vfs::read(j.source, bytes))
+			return false;
+	}
+	return soundDecode(bytes.data(), bytes.size(), true, j.pcm, &j.error);
+}
+
+static CachedSound* keepOriginal(const LoadJob& j)
+{
+	const std::string& file = j.file;
+	if (!j.ok)
+	{
+		if (j.error.empty())
+		{
+			logf("audio: missing %s", file.c_str());
+			monitorOnce(("snd:" + file).c_str(), "missing sound %s", file.c_str());
+		}
+		else
+			monitorOnce(("snd:" + file).c_str(), "sound %s didn't decode: %s", j.source.c_str(), j.error.c_str());
+		return nullptr;
+	}
+	CachedSound s;
+	s.samples = j.pcm.frames;
+	s.rate = j.pcm.rate;
+	s.dsp = false;
+	s.bytes = j.pcm.frames * 2;
+	evict(s.bytes, g_profile.soundCacheBytes);
+	s.data = malloc(s.bytes ? s.bytes : 2);
+	if (!s.data)
+	{
+		evict(s.bytes, 0);
+		s.data = malloc(s.bytes ? s.bytes : 2);
+	}
+	if (!s.data)
+	{
+		monitorOnce(("snd:" + file).c_str(), "no memory for sound %s", file.c_str());
+		return nullptr;
+	}
+	memcpy(s.data, j.pcm.pcm.data(), s.bytes);
+	s.lastUse = sysTimeMs();
+	s_cacheBytes += s.bytes;
+	CachedSound& slot = s_cache[file];
+	slot = std::move(s);
+	return &slot;
+}
+
+static CachedSound* loadOriginal(const std::string& file)
+{
+	LoadJob j;
+	j.file = file;
+	j.ok = readOriginal(file, j);
+	return keepOriginal(j);
 }
 
 static CachedSound* load(const std::string& file)
@@ -242,10 +426,12 @@ static CachedSound* load(const std::string& file)
 	auto it = s_cache.find(file);
 	if (it != s_cache.end())
 	{
-		it->second.lastUse = osGetTime();
+		it->second.lastUse = sysTimeMs();
 		return &it->second;
 	}
 	MarkScope mark("sound read");
+	if (isDataFilesPath(file))
+		return loadOriginal(file);
 	std::string path = shardedPath(s_dataDir, "snd", file);
 	FILE* f = fopen(path.c_str(), "rb");
 	if (!f)
@@ -272,12 +458,12 @@ static CachedSound* load(const std::string& file)
 	}
 	s.bytes = s.dsp ? dspBytes(h.samples) : h.samples * 2;
 	evict(s.bytes, g_profile.soundCacheBytes);
-	s.data = lockedLinearAlloc(s.bytes);
-	// (linear memory full: every sound not playing goes, then one more try)
+	s.data = malloc(s.bytes);
+	// (no room: every sound not playing goes, then one more try)
 	if (!s.data)
 	{
 		evict(s.bytes, 0);
-		s.data = lockedLinearAlloc(s.bytes);
+		s.data = malloc(s.bytes);
 	}
 	if (!s.data)
 	{
@@ -315,8 +501,7 @@ static CachedSound* load(const std::string& file)
 	else
 		fread(s.data, 2, h.samples, f);
 	fclose(f);
-	DSP_FlushDataCache(s.data, s.bytes);
-	s.lastUse = osGetTime();
+	s.lastUse = sysTimeMs();
 	s_cacheBytes += s.bytes;
 	CachedSound& slot = s_cache[file];
 	slot = std::move(s);
@@ -325,8 +510,20 @@ static CachedSound* load(const std::string& file)
 
 void audioPreload(const std::string& file)
 {
-	if (s_enabled && !file.empty())
+	if (!s_enabled || file.empty())
+		return;
+	if (s_loader && isDataFilesPath(file))
+	{
+		if (s_cache.find(file) == s_cache.end())
+			loadLater(file, false, false);
+	}
+	else
 		load(file);
+}
+
+bool audioKnown(const std::string& file)
+{
+	return !s_loader || !isDataFilesPath(file) || s_cache.find(file) != s_cache.end();
 }
 
 float audioDuration(const std::string& file)
@@ -335,6 +532,20 @@ float audioDuration(const std::string& file)
 	if (it != s_cache.end())
 		return it->second.rate ? (float)it->second.samples / it->second.rate : 0.0f;
 	MarkScope mark("sound probe");
+	if (isDataFilesPath(file))
+	{
+		if (s_loader)
+		{
+			// (on its way or not asked for: its header says, without waiting for the whole of it)
+			std::vector<u8> head;
+			std::string src = file;
+			if (!Vfs::exists(src))
+				src = src.substr(0, src.size() - 4) + ".mp3";
+			return Vfs::readHead(src, head, 4096) ? soundSeconds(head.data(), head.size(), Vfs::size(src)) : 0.0f;
+		}
+		CachedSound* s = load(file);
+		return s && s->rate ? (float)s->samples / s->rate : 0.0f;
+	}
 	std::string path = shardedPath(s_dataDir, "snd", file);
 	FILE* f = fopen(path.c_str(), "rb");
 	if (!f)
@@ -346,21 +557,75 @@ float audioDuration(const std::string& file)
 }
 
 static float s_fxScale = 1.0f, s_musicScale = 1.0f;
-// Everything goes out this much louder: with both sliders at 100 the game was quiet on the 3DS speakers (most of all
-// an Old 2DS's one), next to other games. About +3 dB; the DSP's soft clipping (ndsp's default) rounds off the rare
-// peak this pushes past full scale
+// Everything goes out this much louder: with both sliders at 100 the game was quiet on the 3DS speakers next to other
+// games. About +3 dB; the mixer clips the rare peak this pushes past full scale (still to be judged on the Vita's)
 static const float kOutputGain = 1.4f;
-static float s_musicMix = 0.0f;                  // the music channel's mix as sent to the DSP (EXPECT:musicmix)
+static float s_musicMix = 0.0f;                  // the music channel's mix as sent to the mixer (EXPECT:musicmix)
 
 static void setMix(int ch, float volume, float pan)
 {
 	volume *= (ch == kMusicChannel ? s_musicScale : s_fxScale) * kOutputGain;
 	if (ch == kMusicChannel)
 		s_musicMix = volume;
-	float mix[12] = {};
-	mix[0] = volume * (pan > 0.0f ? 1.0f - pan : 1.0f);
-	mix[1] = volume * (pan < 0.0f ? 1.0f + pan : 1.0f);
-	ndspChnSetMix(ch, mix);
+	mixerSetVolume(ch, volume * (pan > 0.0f ? 1.0f - pan : 1.0f), volume * (pan < 0.0f ? 1.0f + pan : 1.0f));
+}
+
+static void startChannel(int ch, const CachedSound& s)
+{
+	Channel& c = s_channels[ch];
+	c.waiting = false;
+	mixerReset(ch);
+	mixerSetRate(ch, (float)s.rate * c.pitch);
+	mixerSetFormat(ch, s.dsp ? MIX_ADPCM : MIX_PCM16);
+	setMix(ch, c.volume, c.pan);
+	c.buf = MixBuffer();
+	c.buf.data = s.data;
+	if (s.dsp)
+	{
+		mixerSetAdpcmCoefs(ch, s.coefs);
+		c.adpcm.index = *(const u8*)s.data;
+		c.adpcm.history0 = c.adpcm.history1 = 0;
+		c.buf.adpcm = &c.adpcm;
+	}
+	c.buf.nsamples = s.samples;
+	c.buf.looping = c.loop;
+	mixerQueue(ch, &c.buf);
+}
+
+// The loader's sounds kept, and the channels that waited for one started (or let go, when there is none)
+static void takeLoaded()
+{
+	if (!s_loader)
+		return;
+	std::vector<LoadJob*> here;
+	sysLock(&s_loadLock);
+	for (size_t i = 0; i < s_loaded.size();)
+		if (!s_loaded[i]->music)
+		{
+			here.push_back(s_loaded[i]);
+			s_loaded.erase(s_loaded.begin() + i);
+		}
+		else
+			i++;
+	sysUnlock(&s_loadLock);
+	for (LoadJob* j : here)
+	{
+		CachedSound* s = s_cache.find(j->file) == s_cache.end() ? keepOriginal(*j) : &s_cache[j->file];
+		for (int ch = 0; ch < kFxChannels; ch++)
+		{
+			Channel& c = s_channels[ch];
+			if (!c.active || !c.waiting || c.file != j->file)
+				continue;
+			if (s)
+				startChannel(ch, *s);
+			else
+			{
+				c.waiting = c.active = false;
+				c.buf.status = MIXBUF_DONE;
+			}
+		}
+		delete j;
+	}
 }
 
 int audioPlay(const std::string& file, float volume, float pan, bool loop, float pitch)
@@ -371,38 +636,35 @@ int audioPlay(const std::string& file, float volume, float pan, bool loop, float
 	{
 		if (!loop)
 		{
-			s_started[file]++;               // no sound device (an emulator without the DSP firmware): the start still counts
+			s_started[file]++;               // no sound output: the start still counts
 			s_startVolume[file] = volume;
 		}
 		return -1;
 	}
-	CachedSound* s = load(file);
-	if (!s)
+	const bool later = s_loader && isDataFilesPath(file) && s_cache.find(file) == s_cache.end();
+	CachedSound* s = later ? nullptr : load(file);
+	if (!s && !later)
 		return -1;
 	for (int ch = 0; ch < kFxChannels; ch++)
 	{
 		Channel& c = s_channels[ch];
-		if (c.active && c.buf.status != NDSP_WBUF_DONE)
+		if (c.active && c.buf.status != MIXBUF_DONE)
 			continue;
-		ndspChnReset(ch);
-		ndspChnSetInterp(ch, NDSP_INTERP_LINEAR);
-		ndspChnSetRate(ch, (float)s->rate * pitch);
-		ndspChnSetFormat(ch, s->dsp ? NDSP_FORMAT_ADPCM : NDSP_FORMAT_MONO_PCM16);
-		setMix(ch, volume, pan);
-		memset(&c.buf, 0, sizeof(c.buf));
-		c.buf.data_vaddr = s->data;
-		if (s->dsp)
-		{
-			ndspChnSetAdpcmCoefs(ch, s->coefs);
-			c.adpcm.index = *(const u8*)s->data;
-			c.adpcm.history0 = c.adpcm.history1 = 0;
-			c.buf.adpcm_data = &c.adpcm;
-		}
-		c.buf.nsamples = s->samples;
-		c.buf.looping = loop;
 		c.file = file;
 		c.active = true;
-		ndspChnWaveBufAdd(ch, &c.buf);
+		c.loop = loop;
+		c.volume = volume, c.pan = pan, c.pitch = pitch;
+		if (later)
+		{
+			// (the channel is taken, and counts as playing)
+			mixerReset(ch);
+			c.buf = MixBuffer();
+			c.buf.status = MIXBUF_QUEUED;
+			c.waiting = true;
+			loadLater(file, false, true);
+		}
+		else
+			startChannel(ch, *s);
 		s_started[file]++;
 		s_startVolume[file] = volume;
 		return ch;
@@ -417,7 +679,7 @@ bool audioPlaying(int ch)
 	if (!s_enabled || ch < 0 || ch >= kFxChannels)
 		return false;
 	const Channel& c = s_channels[ch];
-	return c.active && c.buf.status != NDSP_WBUF_DONE;
+	return c.active && c.buf.status != MIXBUF_DONE;
 }
 
 float audioLoudness(int ch)
@@ -425,7 +687,9 @@ float audioLoudness(int ch)
 	if (!audioPlaying(ch))
 		return 0.0f;
 	const Channel& c = s_channels[ch];
-	u32 n = c.buf.nsamples, pos = ndspChnGetSamplePos(ch);
+	if (c.waiting || !c.buf.data)
+		return 0.0f;
+	u32 n = c.buf.nsamples, pos = mixerPosition(ch);
 	auto it = s_cache.find(c.file);
 	if (it != s_cache.end() && it->second.dsp)
 	{
@@ -437,7 +701,7 @@ float audioLoudness(int ch)
 		float a = env[b] * (1.0f / 255.0f), z = (b + 1 < env.size() ? env[b + 1] : env[b]) * (1.0f / 255.0f);
 		return sqrtf((a * a * a * a + z * z * z * z) * 0.5f);
 	}
-	const s16* data = (const s16*)c.buf.data_vaddr;
+	const s16* data = (const s16*)c.buf.data;
 	u32 end = pos + 512 < n ? pos + 512 : n;
 	if (pos >= end)
 		return 0.0f;
@@ -454,20 +718,24 @@ void audioStop(int ch)
 {
 	if (!s_enabled || ch < 0 || ch >= kFxChannels)
 		return;
-	ndspChnWaveBufClear(ch);
+	mixerReset(ch);
 	s_channels[ch].active = false;
+	s_channels[ch].waiting = false;
 }
 
 void audioSetMix(int ch, float volume, float pan)
 {
-	if (s_enabled && ch >= 0 && ch < kFxChannels)
-		setMix(ch, volume, pan);
+	if (!s_enabled || ch < 0 || ch >= kFxChannels)
+		return;
+	s_channels[ch].volume = volume;
+	s_channels[ch].pan = pan;
+	setMix(ch, volume, pan);
 }
 
 // ---- Music
 
 // The rate the music channel was last told, and the open file's own (a channel reset puts it back to the
-// DSP's 32728 Hz, and only opening a track sets it again): a stream whose two differ plays at the wrong speed
+// mixer's 32728 Hz, and only opening a track sets it again): a stream whose two differ plays at the wrong speed
 static u32 s_musicRateSet = 0, s_musicFileRate = 0;
 
 static bool openTrack()
@@ -477,21 +745,65 @@ static bool openTrack()
 	MarkScope mark("music open");
 	for (size_t tries = 0; tries < s_playlist.size(); tries++)
 	{
-		std::string path = s_dataDir + "/music/" + s_playlist[s_track % s_playlist.size()];
+		const std::string& entry = s_playlist[s_track % s_playlist.size()];
+		std::vector<u8> bytes;
+		bool have = false;
+		if (s_loader && isDataFilesPath(entry))
+		{
+			// (a track is megabytes: asked for now, opened on the frame it has come)
+			LoadJob* j = nullptr;
+			sysLock(&s_loadLock);
+			for (size_t i = 0; i < s_loaded.size(); i++)
+				if (s_loaded[i]->music)
+				{
+					LoadJob* m = s_loaded[i];
+					s_loaded.erase(s_loaded.begin() + i--);
+					if (!j && m->file == entry)
+						j = m;
+					else
+						delete m;        // (another list's, asked for before the music changed)
+				}
+			sysUnlock(&s_loadLock);
+			if (!j)
+			{
+				loadLater(entry, true, false);
+				return false;
+			}
+			have = j->ok;
+			bytes.swap(j->bytes);
+			delete j;
+		}
 		s_track++;
+		if (isDataFilesPath(entry))
+		{
+			std::string err;
+			if ((s_loader ? have : Vfs::read(entry, bytes)) && s_musicStream.open(std::move(bytes), &err) && s_musicStream.channels() <= 2)
+			{
+				mixerSetRate(kMusicChannel, (float)s_musicStream.rate());
+				s_musicRateSet = s_musicFileRate = s_musicStream.rate();
+				s_musicDsp = s_musicAdpcm = false;
+				mixerSetFormat(kMusicChannel, s_musicStream.channels() == 2 ? MIX_PCM16_STEREO : MIX_PCM16);
+				s_musicFirst = true;
+				return true;
+			}
+			logf("audio: music %s %s", entry.c_str(), err.empty() ? "not found" : err.c_str());
+			s_musicStream.close();
+			continue;
+		}
+		std::string path = s_dataDir + "/music/" + entry;
 		s_musicFile = fopen(path.c_str(), "rb");
 		SoundHeader h;
 		u32 envelopeBytes = 0;
 		if (s_musicFile && fread(&h, sizeof(h), 1, s_musicFile) == 1 && isSound(h) &&
 			(!isDsp(h) || (fread(s_musicCoefs, 2, 16, s_musicFile) == 16 && fread(&envelopeBytes, 4, 1, s_musicFile) == 1)))
 		{
-			ndspChnSetRate(kMusicChannel, (float)h.rate);
+			mixerSetRate(kMusicChannel, (float)h.rate);
 			s_musicRateSet = s_musicFileRate = h.rate;
 			s_musicDsp = isDsp(h);
 			s_musicAdpcm = memcmp(h.magic, "SND2", 4) == 0;
-			ndspChnSetFormat(kMusicChannel, s_musicDsp ? NDSP_FORMAT_ADPCM : NDSP_FORMAT_MONO_PCM16);
+			mixerSetFormat(kMusicChannel, s_musicDsp ? MIX_ADPCM : MIX_PCM16);
 			if (s_musicDsp)
-				ndspChnSetAdpcmCoefs(kMusicChannel, s_musicCoefs);
+				mixerSetAdpcmCoefs(kMusicChannel, s_musicCoefs);
 			s_musicLeft = h.samples;
 			s_musicState = AdpcmState();
 			s_musicFirst = true;
@@ -509,20 +821,27 @@ static bool openTrack()
 static bool streamIdle()
 {
 	for (int k = 0; k < kStreamBufs; k++)
-		if (s_streamBuf[k].status == NDSP_WBUF_QUEUED || s_streamBuf[k].status == NDSP_WBUF_PLAYING)
+		if (s_streamBuf[k].status == MIXBUF_QUEUED || s_streamBuf[k].status == MIXBUF_PLAYING)
 			return false;
 	return true;
 }
 
 static bool fillStream(int i)
 {
-	if (!s_musicFile && (!streamIdle() || !openTrack()))
+	if (!s_musicFile && !s_musicStream.isOpen() && (!streamIdle() || !openTrack()))
 		return false;            // (the list is over, played once; or the last track still plays out)
 	MarkScope mark("music read");
 	u32 got = 0;
-	if (s_musicDsp)
+	if (s_musicStream.isOpen())
 	{
-		// the frames as they are: the DSP decodes them
+		u32 want = kStreamDataSamples / s_musicStream.channels();
+		got = s_musicStream.read(s_streamData[i], want);
+		if (got < want)
+			s_musicStream.close();
+	}
+	else if (s_musicDsp)
+	{
+		// the frames as they are: the mixer decodes them
 		u32 n = kStreamFrames * 14 < s_musicLeft ? kStreamFrames * 14 : s_musicLeft;
 		u32 bytes = dspBytes(n);
 		u32 read = fread(s_streamData[i], 1, bytes, s_musicFile);
@@ -566,22 +885,33 @@ static bool fillStream(int i)
 	}
 	if (!got)
 		return false;
-	DSP_FlushDataCache(s_streamData[i], s_musicDsp ? dspBytes(got) : got * 2);
-	memset(&s_streamBuf[i], 0, sizeof(ndspWaveBuf));
-	s_streamBuf[i].data_vaddr = s_streamData[i];
+	s_streamBuf[i] = MixBuffer();
+	s_streamBuf[i].data = s_streamData[i];
 	s_streamBuf[i].nsamples = got;
-	// a track's first buffer starts the DSP's decoding over; the others carry on from the buffer before
+	// a track's first buffer starts the decoding over; the others carry on from the buffer before
 	if (s_musicDsp && s_musicFirst)
 	{
 		s_musicStart.index = *(const u8*)s_streamData[i];
 		s_musicStart.history0 = s_musicStart.history1 = 0;
-		s_streamBuf[i].adpcm_data = &s_musicStart;
+		s_streamBuf[i].adpcm = &s_musicStart;
 	}
 	s_musicFirst = false;
 	if (s_musicRateSet != s_musicFileRate)
 		monitorOnce("musicrate", "music channel at rate %u, its file at %u", (unsigned)s_musicRateSet, (unsigned)s_musicFileRate);
-	ndspChnWaveBufAdd(kMusicChannel, &s_streamBuf[i]);
+	mixerQueue(kMusicChannel, &s_streamBuf[i]);
 	return true;
+}
+
+// The next buffers of the ring that have played, filled and queued, at most n
+static void streamMore(int n)
+{
+	for (; n > 0; n--)
+	{
+		const int status = s_streamBuf[s_streamNext].status;
+		if ((status != MIXBUF_DONE && status != MIXBUF_FREE) || !fillStream(s_streamNext))
+			return;
+		s_streamNext = (s_streamNext + 1) % kStreamBufs;
+	}
 }
 
 float audioMusicMix()
@@ -605,7 +935,7 @@ void audioMusicPlay(const std::vector<std::string>& files, float volume, bool lo
 	s_track = 0;
 	s_musicLoop = loop;
 	s_musicVolume = volume;
-	// The reset puts the channel back to the DSP's own rate (32728 Hz); only opening a track sets the
+	// The reset puts the channel back to the mixer's first rate (32728 Hz); only opening a track sets the
 	// file's (22050). A track left open mid-stream would carry on at the wrong rate (1.5x fast after a
 	// few loads): close it so the first buffer opens the new one and sets its rate
 	if (s_musicFile)
@@ -613,24 +943,25 @@ void audioMusicPlay(const std::vector<std::string>& files, float volume, bool lo
 		fclose(s_musicFile);
 		s_musicFile = nullptr;
 	}
-	ndspChnReset(kMusicChannel);
+	s_musicStream.close();
+	mixerReset(kMusicChannel);
 	s_musicRateSet = 0;
-	ndspChnSetInterp(kMusicChannel, NDSP_INTERP_LINEAR);
 	setMix(kMusicChannel, volume, 0.0f);
-	// (the reset dropped the queue: no buffer is the DSP's now)
+	// (the reset dropped the queue: no buffer is the mixer's now)
 	for (int i = 0; i < kStreamBufs; i++)
-		memset(&s_streamBuf[i], 0, sizeof(ndspWaveBuf));
-	for (int i = 0; i < kStreamBufs; i++)
-		fillStream(i);
+		s_streamBuf[i] = MixBuffer();
+	s_streamNext = 0;
+	streamMore(kStreamAtStart);
 }
 
 void audioUpdate()
 {
-	if (!s_enabled || s_playlist.empty())
+	if (!s_enabled)
 		return;
-	for (int i = 0; i < kStreamBufs; i++)
-		if (s_streamBuf[i].status == NDSP_WBUF_DONE || s_streamBuf[i].status == NDSP_WBUF_FREE)
-			fillStream(i);
+	takeLoaded();
+	if (s_playlist.empty())
+		return;
+	streamMore(kStreamAtOnce);
 }
 
 // The sound of water nearby (OpenMW's SoundManager::updateWaterSound and WaterSoundUpdater; the fallback values are
@@ -880,19 +1211,42 @@ void Session::updateLoopSounds()
 	}
 }
 
+// Data Files' music folders, as Morrowind plays them: every track in Music/Explore, or in Music/Battle (a replacer's own
+// tracks with them)
+static std::vector<std::string> dataFilesMusic(const char* folder)
+{
+	std::vector<std::string> list;
+	if (Vfs::ready())
+		for (const char* ext : { ".mp3", ".wav" })
+			for (auto& f : Vfs::list(std::string("music/") + folder + "/", ext, 200))
+				list.push_back(f);
+	return list;
+}
+
 void Session::playMusic(bool battle)
 {
-	std::vector<std::string> list = battle && !w.game.battleMusic.empty() ? w.game.battleMusic : w.game.music;
+	static const std::vector<std::string> explore = dataFilesMusic("explore"), fight = dataFilesMusic("battle");
+	const std::vector<std::string>& music = !explore.empty() ? explore : w.game.music;
+	const std::vector<std::string>& battleList = !fight.empty() ? fight : w.game.battleMusic;
+	std::vector<std::string> list = battle && !battleList.empty() ? battleList : music;
 	// a different track first each time
 	if (list.size() > 1)
 		std::rotate(list.begin(), list.begin() + rand() % list.size(), list.end());
-	battleMusic = battle && !w.game.battleMusic.empty();
+	battleMusic = battle && !battleList.empty();
 	audioMusicPlay(list, battleMusic ? 0.35f : 0.3f);
 }
 
 // StreamMusic: a track from the music folder, when it was converted (the others aren't on the card)
 void Session::streamMusic(const std::string& file)
 {
+	// Data Files' own track, as the script names it under Music
+	std::string original = "Music/" + file;
+	if (Vfs::exists(original))
+	{
+		battleMusic = false;
+		audioMusicPlay({ original }, 0.3f);
+		return;
+	}
 	// the converter's names: music folder first, no extension, anything but letters and digits an underscore
 	std::string stem = "music/" + lower(file);
 	size_t dot = stem.rfind('.');
@@ -968,7 +1322,12 @@ void Session::say(int ref, const std::string& file, const std::string& text)
 			mix3d(pos, volume, pan, 300.0f, 2500.0f);
 		}
 		channel = audioPlay(voiceFile, volume, pan);
-		duration = audioDuration(voiceFile);       // (after: the line just loaded knows its length, no second open)
+		// (a line still on its way from the card: its length once it is here, settleVoices. Its header read for it held
+		// the Vita up 20 ms each time somebody greeted the player)
+		if (channel >= 0 && !audioKnown(voiceFile))
+			lateLines.push_back({ ref, voiceFile, text, w.time });
+		else
+			duration = audioDuration(voiceFile);       // (after: the line just loaded knows its length, no second open)
 	}
 	else if (!key.empty())     // (no file: a line of text only)
 	{
@@ -990,6 +1349,34 @@ void Session::say(int ref, const std::string& file, const std::string& text)
 		// Says Dagoth Ur's cries as it is struck, and they read as the Heart's)
 		subtitle = text;
 		subtitleUntil = w.time + duration + 0.5f;
+	}
+}
+
+// The lines whose sound came in since: how long they are known to last
+void Session::settleVoices()
+{
+	for (size_t k = 0; k < lateLines.size();)
+	{
+		const LateLine& l = lateLines[k];
+		const bool known = audioKnown(l.file);
+		if (!known && w.time - l.at < 10.0f)
+		{
+			k++;
+			continue;
+		}
+		const float duration = known ? audioDuration(l.file) : 0.0f;
+		const bool still = l.ref < 0 || (l.ref < (int)w.refs.size() && sayUntil.count(l.ref));
+		if (duration > 0.0f && still)
+		{
+			if (l.ref >= 0)
+			{
+				sayUntil[l.ref] = w.time + duration;
+				w.refs[l.ref].helloTimer = fmaxf(w.refs[l.ref].helloTimer, duration + 20.0f);
+			}
+			if (!l.text.empty() && subtitle == l.text)
+				subtitleUntil = w.time + duration + 0.5f;
+		}
+		lateLines.erase(lateLines.begin() + k);
 	}
 }
 

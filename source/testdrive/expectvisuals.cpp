@@ -1,6 +1,6 @@
 // EXPECT values: weather, sky, rendering, fonts, textures, spell visuals
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -331,7 +331,7 @@ std::optional<bool> numberOfWorld(Session& s, const std::string& what, const std
 	else if (what == "savedsetting")    // <key>: settings.txt's <key>= (on 1, off 0, else its number; -1: not there)
 	{
 		v = -1.0f;
-		if (FILE* f = fopen("sdmc:/3ds/mw3ds/settings.txt", "r"))
+		if (FILE* f = fopen("ux0:data/vitawind/settings.txt", "r"))
 		{
 			char line[64];
 			std::string want = arg + "=";
@@ -356,7 +356,7 @@ std::optional<bool> numberOfWorld(Session& s, const std::string& what, const std
 		else if (arg == "saved")
 		{
 			v = -1.0f;
-			if (FILE* f = fopen("sdmc:/3ds/mw3ds/settings.txt", "r"))
+			if (FILE* f = fopen("ux0:data/vitawind/settings.txt", "r"))
 			{
 				char line[64];
 				while (fgets(line, sizeof(line), f))
@@ -412,9 +412,9 @@ std::optional<bool> numberOfWorld(Session& s, const std::string& what, const std
 		v = ci < 0 ? -1.0f : w.cells[ci].live ? 1.0f : 0.0f;
 	}
 	else if (what == "savevalid")   // <name>: 1 when test_<name>.sav reads whole (a damaged one is refused)
-		v = World::savedCell(("sdmc:/3ds/mw3ds/test_" + arg + ".sav").c_str()).empty() ? 0.0f : 1.0f;
+		v = World::savedCell(("ux0:data/vitawind/test_" + arg + ".sav").c_str()).empty() ? 0.0f : 1.0f;
 	else if (what == "saveneeds")   // <name>: 1 when test_<name>.sav was made with an add-on the data lacks (refused)
-		v = w.saveMissingAddon(("sdmc:/3ds/mw3ds/test_" + arg + ".sav").c_str()).empty() ? 0.0f : 1.0f;
+		v = w.saveMissingAddon(("ux0:data/vitawind/test_" + arg + ".sav").c_str()).empty() ? 0.0f : 1.0f;
 	else if (what == "batchdepthwrite")   // <flags>: 1 if a batch with those BATCH_* flags writes depth (3: blended and tested)
 		v = batchWritesDepth((u8)atoi(arg.c_str())) ? 1.0f : 0.0f;
 	else if (what == "shotluma")    // <n>: how bright step shot n's top screen is, 0..255 (its pixels' mean; -1: no such shot)

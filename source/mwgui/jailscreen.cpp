@@ -2,23 +2,29 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include "mwgui/brand.hpp"
 #include "components/debug/debuglog.hpp"
 #include "mwgui/windowmanagerimp.hpp"
 #include "mwbase/session.hpp"
 
 void Session::drawArrest()
 {
-	header("Guard");
+	const bool wide = wideScreen();
 	int gold = w.itemCount("gold_001");
-	uiPanel(4, 24, 312, 120);
-	uiTextBox(scroll, 10, 30, 300, 110, "Stop right there, criminal scum! You violated the law. Pay the court a fine of "
-		+ std::to_string(w.bounty) + " gold or serve your sentence.", 0.5f, false);
+	const std::string words = "Stop right there, criminal scum! You violated the law. Pay the court a fine of "
+		+ std::to_string(w.bounty) + " gold or serve your sentence.";
+	if (!wide)
+	{
+		header("Guard");
+		uiPanel(4, 24, 312, 120);
+		uiTextBox(scroll, 10, 30, 300, 110, words, 0.5f, false);
+	}
 	std::vector<std::string> labels;
 	if (gold >= w.bounty)
 		labels.push_back("Pay " + std::to_string(w.bounty) + "g");
 	labels.push_back("Go to jail");
 	labels.push_back("Resist");
-	int b = buttonRow(labels, focus, 170, 30);
+	int b = wide ? wideChoices("Guard", words, labels) : buttonRow(labels, focus, 170, 30);
 	if (b < 0)
 		return;
 	auto calm = [&]() {

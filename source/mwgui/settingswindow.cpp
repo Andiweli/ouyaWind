@@ -1,5 +1,6 @@
 // Options: preferences, display and controls
 #include <cmath>
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 

@@ -51,9 +51,9 @@ def main():
             logs = [f for f in (CD / "openmw.log", user / "openmw.log") if f.exists()]
             if logs:
                 text = logs[0].read_text(errors="replace").splitlines()
-                lines = [ln for ln in text if "MW3DS-CD" in ln]
-                done = any(ln.endswith("MW3DS-CD done") for ln in lines)
-                if not cap and any("MW3DS-CD begin" in ln for ln in lines):
+                lines = [ln for ln in text if "VITAWIND-CD" in ln]
+                done = any(ln.endswith("VITAWIND-CD done") for ln in lines)
+                if not cap and any("VITAWIND-CD begin" in ln for ln in lines):
                     cap = playfight.start_capture(proc, video)
                     cap_t = time.time()
             time.sleep(0.1)
@@ -67,7 +67,7 @@ def main():
             proc.kill()
         proc.wait()
     for ln in lines:
-        print(ln.split("MW3DS-CD", 1)[1].strip())
+        print(ln.split("VITAWIND-CD", 1)[1].strip())
 
     def wall(ln):
         m = re.match(r"\[(\d+):(\d+):(\d+)\.(\d+)", ln)

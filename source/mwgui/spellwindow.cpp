@@ -1,5 +1,6 @@
 // The magic menu: spells, powers and enchanted items to cast
 #include <algorithm>
+#include "platform/pad.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstring>

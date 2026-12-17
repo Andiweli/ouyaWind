@@ -1,5 +1,6 @@
 // Spell and creature visual effects, particle sprites, and drawing what is in flight
 #include <algorithm>
+#include "platform/gpumem.hpp"
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -20,7 +21,7 @@
 // with the frame (linearRetire)
 void Session::trimVfxPieces()
 {
-	if (linearSpaceFree() >= (g_profile.slowCpu ? (3u << 20) : (4u << 20)))
+	if (gpuMemAvail() >= (g_profile.slowCpu ? (3u << 20) : (4u << 20)))
 		return;
 	std::unordered_set<std::string> fx, used;
 	for (auto& kv : w.game.firstPerson.vfx)
@@ -45,7 +46,7 @@ void Session::trimVfxPieces()
 		freed++;
 	}
 	if (freed)
-		logf("vfx: %d unused visual pieces let go (%d kept, linear free %u KB)", freed, kept, (unsigned)(linearSpaceFree() / 1024));
+		logf("vfx: %d unused visual pieces let go (%d kept, linear free %u KB)", freed, kept, (unsigned)(gpuMemAvail() / 1024));
 }
 
 bool Session::spawnVfx(const std::string& staticId, const float pos[3], float life, int follow, float yaw, float scale, bool loop, int effect)
@@ -84,8 +85,8 @@ bool Session::spawnVfx(const std::string& staticId, const float pos[3], float li
 				i++;
 	// a visual lasts as long as its longest controller runs, particle sprays' too (OpenMW drops a non-looping effect
 	// when it has played: FindMaxControllerLengthVisitor), else as long as its own animation
-	FpPiece* piece = vm.piece(w, it->second);
 	auto len = w.game.firstPerson.vfxLength.find(it->second);
+	FpPiece* piece = vm.pieceSoon(w, it->second);
 	float length = len != w.game.firstPerson.vfxLength.end() ? len->second : piece ? piece->length : 0.0f;
 	Vfx v;
 	v.piece = it->second;
@@ -93,6 +94,7 @@ bool Session::spawnVfx(const std::string& staticId, const float pos[3], float li
 	memcpy(v.pos, pos, sizeof(v.pos));
 	v.age = 0.0f;
 	v.life = length > 0.0f && !loop ? length : life;
+	v.lengthSoon = !piece && length <= 0.0f && !loop;      // (still being read: its own length once it is in, ageVfx)
 	v.loop = loop;
 	v.follow = follow;
 	v.yaw = yaw;
@@ -397,7 +399,9 @@ void Session::updateWorldFx()
 			if (open != d.groups.end())
 				v.age = v.until = open->second.second;
 		}
-		vm.piece(w, v.piece);
+		// (behind a room's loading screen now; a cell that streams in, when the card gives it)
+		const bool room = w.current >= 0 && w.cells[w.current].interior;
+		room ? vm.piece(w, v.piece) : vm.pieceSoon(w, v.piece);
 		vfx.push_back(v);
 		// Its sprays that OpenMW keeps emitting while the clock stands at its idle (the emitter is on while that time is
 		// within its emit start .. stop, the particles live on in real time): over and over until a script plays a group
@@ -410,7 +414,7 @@ void Session::updateWorldFx()
 			rv.age = 0.0f;
 			rv.until = -1.0f;
 			rv.rest = true;
-			vm.piece(w, rv.piece);
+			room ? vm.piece(w, rv.piece) : vm.pieceSoon(w, rv.piece);
 			vfx.push_back(rv);
 		}
 	});
@@ -514,7 +518,7 @@ void Session::updateCreatureFx(float dt)
 		seen.insert(ri);
 		CreatureFx& st = creatureFx[ri];
 		st.piece = pc->second;
-		FpPiece* piece = vm.piece(w, st.piece);
+		FpPiece* piece = vm.pieceSoon(w, st.piece);
 		if (!piece)
 			return;
 		const Skeleton& sk = actorSkeleton(*w.actorsOf(ri), a->skeleton);
@@ -636,9 +640,208 @@ void Session::updateCreatureFx(float dt)
 			++it;
 }
 
+// ---- torches held out
+
+// Morrowind has one torch people carry (l\light_torch10.nif); its two sprays' numbers: particles a second, speed and how much
+// it varies, life and the same, size, how far off straight up they leave (radians), seconds they grow in and shrink out
+struct TorchSpray { float rate, speed, speedVar, life, lifeVar, size, spread, grow, fade; };
+static const TorchSpray kTorchSprays[2] = { { 6.0f, 9.0f, 2.25f, 1.2f, 0.33f, 6.0f, 0.21f, 0.0f, 1.0667f },
+	{ 5.25f, 15.0f, 3.75f, 2.0f, 0.0f, 12.5f, 0.19f, 1.3333f, 0.0f } };
+static const float kTorchRange = 2500.0f;         // farther ones keep their quads
+static const size_t kMaxTorches = 12;             // the nearest so many at once (about 20 particles each)
+
+// (its own dice: the game's are left as they roll)
+static float torchDie()
+{
+	static u32 s = 0x2545F491u;
+	s ^= s << 13, s ^= s >> 17, s ^= s << 5;
+	return (float)(s >> 8) / 16777216.0f;
+}
+
+// One torch's particles `dt` on, and the new ones where its flame is now. The flame goes with the hand for the most part,
+// the smoke is left behind in the air
+void Session::shedTorch(int key, Actor& a, const std::vector<C3D_Tex*>& textures, float dt)
+{
+	TorchFx& t = torchFx[key];
+	float at[2][3], up[2][3], scale[2];
+	bool have[2] = { false, false };
+	for (auto& m : a.meshes)
+	{
+		if (m.hand != 1 || !m.rise || !m.verts || m.numVerts < 4 || m.tex < 0 || m.tex >= (int)textures.size() || !textures[m.tex])
+			continue;
+		// The quads meshes.py made of the spray say where it starts and which way is up: their feet half a size under the
+		// emitter, as wide as a particle each way
+		const int k = (m.flags & BATCH_CLAMP) ? 0 : 1;
+		float foot[3] = {}, top[3] = {}, half = 0.0f;
+		int nf = 0, nt = 0;
+		const u8* v = (const u8*)m.verts;
+		for (u32 i = 0; i < m.numVerts; i++)
+		{
+			float p[5];
+			memcpy(p, v + i * 24, 20);
+			float* to = p[4] < 0.5f ? foot : top;
+			(p[4] < 0.5f ? nf : nt)++;
+			for (int c = 0; c < 3; c++)
+				to[c] += p[c];
+		}
+		if (!nf || !nt)
+			continue;
+		for (int c = 0; c < 3; c++)
+			foot[c] /= nf, top[c] /= nt;
+		for (u32 i = 0; i < m.numVerts; i++)
+		{
+			float p[5];
+			memcpy(p, v + i * 24, 20);
+			if (p[4] < 0.5f)
+				half = fmaxf(half, sqrtf((p[0] - foot[0]) * (p[0] - foot[0]) + (p[1] - foot[1]) * (p[1] - foot[1]) + (p[2] - foot[2]) * (p[2] - foot[2])));
+		}
+		float axis[3] = { top[0] - foot[0], top[1] - foot[1], top[2] - foot[2] };
+		const float len = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+		if (len < 1e-3f || half < 1e-3f)
+			continue;
+		C3D_Mtx mm;
+		actorMeshMatrix(a, m, &mm);
+		float size = 0.0f;
+		for (int c = 0; c < 3; c++)
+		{
+			const C3D_FVec& r = mm.r[c];
+			float e[3];
+			for (int q = 0; q < 3; q++)
+				e[q] = foot[q] + axis[q] / len * half * 0.5f;
+			at[k][c] = r.x * e[0] + r.y * e[1] + r.z * e[2] + r.w;
+			up[k][c] = (r.x * axis[0] + r.y * axis[1] + r.z * axis[2]) / len;
+			size += up[k][c] * up[k][c];
+		}
+		size = sqrtf(size);
+		// (halfway between the torch's own axis and straight up: one held at a slant burns upwards)
+		up[k][0] /= size, up[k][1] /= size, up[k][2] = up[k][2] / size + 1.0f;
+		const float n = fmaxf(1e-3f, sqrtf(up[k][0] * up[k][0] + up[k][1] * up[k][1] + up[k][2] * up[k][2]));
+		for (int c = 0; c < 3; c++)
+			up[k][c] /= n;
+		scale[k] = size * half / kTorchSprays[k].size;
+		t.tex[k] = textures[m.tex];
+		have[k] = true;
+	}
+	a.torchSprites = have[0] || have[1];
+	if (!a.torchSprites)
+		return;
+	t.seen = true;
+	const float* here = have[0] ? at[0] : at[1];
+	float moved[3] = { here[0] - t.at[0], here[1] - t.at[1], here[2] - t.at[2] };
+	// (just lit, seen again, or carried through a door: burning as if it always had)
+	const bool fresh = t.live.empty() || moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2] > 300.0f * 300.0f;
+	memcpy(t.at, here, sizeof(t.at));
+	if (fresh)
+		t.live.clear();
+	size_t o = 0;
+	for (size_t i = 0; i + 10 <= t.live.size(); i += 10)
+	{
+		float* p = &t.live[i];
+		p[7] += dt;
+		if (p[7] >= p[8])
+			continue;
+		for (int c = 0; c < 3; c++)
+			p[1 + c] += p[4 + c] * dt + (p[0] == 0.0f ? moved[c] * 0.9f : 0.0f);
+		if (o != i)
+			memmove(&t.live[o], p, 10 * sizeof(float));
+		o += 10;
+	}
+	t.live.resize(o);
+	for (int k = 0; k < 2; k++)
+	{
+		if (!have[k])
+			continue;
+		const TorchSpray& s = kTorchSprays[k];
+		t.owed[k] = fresh ? s.rate * s.life : fminf(3.0f, t.owed[k] + s.rate * dt);
+		for (; t.owed[k] >= 1.0f; t.owed[k] -= 1.0f)
+		{
+			const float life = s.life + s.lifeVar * (torchDie() - 0.5f), age = fresh ? life * torchDie() : 0.0f;
+			const float speed = (s.speed + s.speedVar * (torchDie() - 0.5f)) * scale[k];
+			const float lean = tanf(s.spread * (torchDie() * 2.0f - 1.0f)), way = 6.2831853f * torchDie();
+			float p[10] = { (float)k, 0, 0, 0, up[k][0] + lean * cosf(way), up[k][1] + lean * sinf(way), up[k][2], age, life, s.size * scale[k] };
+			for (int c = 0; c < 3; c++)
+			{
+				p[4 + c] *= speed;
+				p[1 + c] = at[k][c] + p[4 + c] * age;
+			}
+			t.live.insert(t.live.end(), p, p + 10);
+		}
+	}
+}
+
+void Session::updateTorchFx(float dt)
+{
+	for (auto& t : torchFx)
+		t.second.seen = false;
+	std::vector<std::pair<float, int>> near;
+	w.forLoadedActors([&](int ri) {
+		Actor* a = w.actorOf(ri);
+		if (!a)
+			return;
+		a->torchSprites = false;
+		if (!a->torchOut || !w.refs[ri].visible())
+			return;
+		const float d = w.distanceToPlayer(ri);
+		if (d < kTorchRange)
+			near.push_back({ d, ri });
+	});
+	std::sort(near.begin(), near.end());
+	if (near.size() > kMaxTorches)
+		near.resize(kMaxTorches);
+	for (auto& n : near)
+		if (LoadedCell* l = w.cells[w.placeOf(n.second)].live)
+			shedTorch(n.second, *w.actorOf(n.second), l->cell.textures, dt);
+	if (!body.set.actors.empty())
+	{
+		body.set.actors[0].torchSprites = false;
+		if (thirdPerson && !previewFace && body.ready && body.set.actors[0].torchOut)
+			shedTorch(kTorchBody, body.set.actors[0], body.textures, dt);
+	}
+	for (auto it = torchFx.begin(); it != torchFx.end();)
+		if (it->second.seen)
+			++it;
+		else
+			it = torchFx.erase(it);
+}
+
+// The smoke, then the fire over it
+void Session::drawTorchFx(int key)
+{
+	auto it = torchFx.find(key);
+	if (it == torchFx.end())
+		return;
+	const TorchFx& t = it->second;
+	rendererOwnLight(true);
+	for (int k = 1; k >= 0; k--)
+	{
+		const TorchSpray& s = kTorchSprays[k];
+		float pos[32 * 3], half[32];
+		u32 col[32];
+		int n = 0;
+		for (size_t i = 0; i + 10 <= t.live.size() && n < 32; i += 10)
+		{
+			const float* p = &t.live[i];
+			if ((int)p[0] != k)
+				continue;
+			memcpy(&pos[n * 3], p + 1, 12);
+			half[n] = p[9];
+			if (s.grow > 0.0f && p[7] < s.grow)
+				half[n] *= p[7] / s.grow;
+			if (s.fade > 0.0f && p[8] - p[7] < s.fade)
+				half[n] *= (p[8] - p[7]) / s.fade;
+			// (the smoke's colour keys: a dark grey, going; a little of the fire's light on it)
+			col[n] = k == 0 ? 0xFFFFFFFFu : (u32)(255.0f * (1.0f - p[7] / p[8])) << 24 | 0x4C545Cu;
+			n++;
+		}
+		if (n && t.tex[k])
+			rendererDrawSprites(pos, half, n, t.tex[k], 0xFFFFFFFF, col, k == 0);
+	}
+	rendererOwnLight(false);
+}
+
 void Session::drawCreatureFxOne(int ref, CreatureFx& st, const float eye[3], bool secondEye)
 {
-	FpPiece* piece = st.live.empty() ? nullptr : vm.piece(w, st.piece);
+	FpPiece* piece = st.live.empty() ? nullptr : vm.pieceSoon(w, st.piece);
 	if (!piece)
 		return;
 	const Ref& r = w.refs[ref];
@@ -688,7 +891,7 @@ void Session::drawExtras(const float eye[3], bool secondEye, bool arms)
 		if (!p.spell.empty())
 		{
 			// the bolt's own visual (found when it left), else a glow of its school's colour
-			FpPiece* bolt = p.bolt.empty() ? nullptr : vm.piece(w, p.bolt);
+			FpPiece* bolt = p.bolt.empty() ? nullptr : vm.pieceSoon(w, p.bolt);
 			if (!bolt)
 			{
 				rendererDrawGlow(p.pos, 9.0f, p.glow);
@@ -772,7 +975,7 @@ void Session::drawExtras(const float eye[3], bool secondEye, bool arms)
 			continue;
 		}
 		auto it = w.game.firstPerson.items.find(w.game.modelId(p.item));
-		FpPiece* piece = it != w.game.firstPerson.items.end() ? vm.piece(w, it->second.model) : nullptr;
+		FpPiece* piece = it != w.game.firstPerson.items.end() ? vm.pieceSoon(w, it->second.model) : nullptr;
 		if (!piece)
 			continue;
 		// The model's +Y points along the flight
@@ -796,7 +999,7 @@ void Session::drawExtras(const float eye[3], bool secondEye, bool arms)
 		if (dx * dx + dy * dy > 3000.0f * 3000.0f)
 			continue;
 		auto it = w.game.firstPerson.items.find(w.game.modelId(r.idLower));
-		FpPiece* piece = it != w.game.firstPerson.items.end() ? vm.piece(w, it->second.model) : nullptr;
+		FpPiece* piece = it != w.game.firstPerson.items.end() ? vm.pieceSoon(w, it->second.model) : nullptr;
 		if (!piece)
 			continue;
 		float off[3];
@@ -814,7 +1017,10 @@ void Session::drawExtras(const float eye[3], bool secondEye, bool arms)
 	if (!arms && !thirdPerson)
 		return;
 	if (thirdPerson || previewFace)
+	{
 		body.draw(w, !secondEye);
+		drawTorchFx(kTorchBody);
+	}
 	else
 	{
 		vm.draw(eye, w.player.yaw, w.player.pitch, !secondEye);
@@ -869,7 +1075,7 @@ void Session::drawVfxOne(Vfx& v, const float eye[3], bool secondEye, bool opaque
 {
 	if (!vfxInRange(v, eye))
 		return;
-	FpPiece* piece = vm.piece(w, v.piece);
+	FpPiece* piece = vm.pieceSoon(w, v.piece);
 	if (!piece)
 		return;
 	C3D_Mtx vm_;
@@ -1034,6 +1240,14 @@ void Session::queueBlendedExtras(const float eye[3], bool secondEye)
 {
 	memcpy(queuedEye, eye, sizeof(queuedEye));
 	queuedSecondEye = secondEye;
+	for (auto& kv : torchFx)
+	{
+		if (kv.first == kTorchBody)
+			continue;                      // (after the body, drawn after the world: drawExtras)
+		const float* p = kv.second.at;
+		const float d[3] = { p[0] - eye[0], p[1] - eye[1], p[2] - eye[2] };
+		rendererQueueBlendCall(d[0] * d[0] + d[1] * d[1] + d[2] * d[2], [](void* s, int key) { ((Session*)s)->drawTorchFx(key); }, this, kv.first);
+	}
 	for (auto& kv : creatureFx)
 	{
 		const CreatureFx& st = kv.second;
@@ -1062,7 +1276,7 @@ void Session::queueBlendedExtras(const float eye[3], bool secondEye)
 	for (size_t i = 0; i < vfx.size(); i++)
 	{
 		const Vfx& v = vfx[i];
-		FpPiece* piece = vfxInRange(v, eye) ? vm.piece(w, v.piece) : nullptr;
+		FpPiece* piece = vfxInRange(v, eye) ? vm.pieceSoon(w, v.piece) : nullptr;
 		if (!piece)
 			continue;
 		float key = !v.world ? afterActorDist2(w, v.follow, eye) : -1.0f;
@@ -1115,6 +1329,15 @@ void Session::queueVfx(float d2, size_t i)
 // A hit visual is attached to its target's own node (OpenMW: Animation::addEffect), so it goes where the target goes
 void Session::ageVfx(float dt)
 {
+	for (Vfx& v : vfx)
+		if (v.lengthSoon)
+			if (FpPiece* piece = vm.pieceSoon(w, v.piece))
+			{
+				v.lengthSoon = false;
+				v.age = 0.0f;
+				if (piece->length > 0.0f)
+					v.life = piece->length;
+			}
 	for (size_t i = 0; i < vfx.size();)
 		if ((vfx[i].age += dt) >= vfx[i].life && !vfx[i].world)
 			vfx.erase(vfx.begin() + i);

@@ -1,20 +1,20 @@
 #pragma once
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <string>
 #include <vector>
 
 #include "mwgui/widgets.hpp"
 
 // Save files on the SD card and saves shipped with the game data.
-//   sdmc:/3ds/mw3ds/save.json         autosave (cell changes, end of scripted runs)
-//   sdmc:/3ds/mw3ds/saves/save_N.json saves made from the Saves screen
+//   ux0:data/vitawind/save.json         autosave (cell changes, end of scripted runs)
+//   ux0:data/vitawind/saves/save_N.json saves made from the Saves screen
 //   <dataDir>/saves/*.json            bundled starting points (e.g. Balmora), read-only
 // Each save has a one-line "<file>.meta" beside it: name \t place \t level \t time (ms since 1900, the console's
 // clock) \t save count (newest highest), so the list doesn't have to parse whole saves.
 
-static const char* const kAutosavePath = "sdmc:/3ds/mw3ds/save.json";
-static const char* const kSaveDir = "sdmc:/3ds/mw3ds/saves";
+static const char* const kAutosavePath = "ux0:data/vitawind/save.json";
+static const char* const kSaveDir = "ux0:data/vitawind/saves";
 
 struct SaveInfo
 {
@@ -26,6 +26,7 @@ struct SaveInfo
 	u64 time = 0;
 	u32 order = 0;           // the .meta's save count: higher was saved later (0: older saves without one)
 	bool autosave = false, bundled = false;
+	bool openmw = false;     // one of the OpenMW port's (mwstate/omwsave.hpp): bundled too, as it is only ever read
 };
 
 void writeSaveMeta(const char* savePath, const std::string& name, const std::string& place, int level, u64 timeMs);
@@ -40,6 +41,11 @@ void addSaveToList(std::vector<SaveInfo>& list);
 // Autosave first, then the player's saves newest first, then bundled ones. Read from the card once, then kept up to date
 // as the game saves and deletes (g_saveListReads: the times it read the card)
 std::vector<SaveInfo> savesList(const char* dataDir);
+// The autosave copied among the player's own saves, unless one of them is it already (before a game brought from OpenMW takes
+// its place). False: there is one and it couldn't be
+bool keepAutosave(const char* dataDir);
+// The autosave's next write is only the game just brought over, not played yet: that one needs no keeping
+void autosaveIsImport();
 extern int g_saveListReads;
 // .meta files opened listing the saves (those the saves' index lacked), and the kept list dropped so the next listing
 // reads the card as at a start (the test driver's SAVESRELOAD)

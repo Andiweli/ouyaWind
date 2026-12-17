@@ -1,5 +1,6 @@
 // Quick keys: set from Inventory / Magic, used from the HUD
 #include <cmath>
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 #include "mwbase/session.hpp"
@@ -40,6 +41,8 @@ bool Session::assignQuickKey(const std::string& entry, const std::string& name)
 void Session::useQuickKey(int k)
 {
 	const std::string& q = w.stats.quickKeys[k];
+	if (q.empty() && vitaControls())
+		return;
 	if (q.empty())
 	{
 		notify("Quick key " + quickKeyName(k) + " is empty: highlight an item or spell in "

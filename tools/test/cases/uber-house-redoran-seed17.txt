@@ -795,7 +795,7 @@
 5 0 0 0
 # (up to him first: the touch reaches fCombatDistance from his edge)
 60 0 0 0 0 WALKTO:ondres_nerano
-0.1 0 0 0 0 CASTAT:ondres_nerano:mw3ds_test_hrduel
+0.1 0 0 0 0 CASTAT:ondres_nerano:vwind_test_hrduel
 # (turned to him as he steps aside, till the spell leaves the hand)
 0.1 0 0 0 0 FACE:ondres_nerano
 0.1 0 0 0 0 FACE:ondres_nerano
@@ -2995,17 +2995,17 @@
 10 0 0 0 0 UNTIL:cell:Vivec,_Arena_Pit
 0.5 0 0 0
 # his armour reduces every blow to 1: lightning spells (set up before LEGIT) go through it
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
-0.3 0 0 0 0 CASTAT:bolvyn_venim:mw3ds_test_hrblast
+0.3 0 0 0 0 CASTAT:bolvyn_venim:vwind_test_hrblast
 3 0 0 0
 0.1 0 0 0 0 EXPECT:dead:bolvyn_venim
 0.1 0 0 0 0 EXPECT:journal:HR_Archmaster:ge:70

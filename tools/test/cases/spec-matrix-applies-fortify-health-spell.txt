@@ -17,6 +17,6 @@
 0.1 0 0 0 0 SNAP:healthmax
 0.1 0 0 0 0 ADDEFFECT:80:20:20:20:0:-:0
 0.1 0 0 0 0 MAKESPELL:m1
-0.3 0 0 0 0 CAST:mw3ds_test_m1
+0.3 0 0 0 0 CAST:vwind_test_m1
 2.0 0 0 0
 0.1 0 0 0 0 EXPECT:healthmax:ge:@19.5+EXPECT:healthmax:le:@20.5

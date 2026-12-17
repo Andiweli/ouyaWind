@@ -29,6 +29,8 @@ struct PlayerStats
 	float skillProgress[27] = {};
 	int skillBonus[27] = {};
 	int attrBonus[8] = {};
+	int attrMost[8] = { 100, 100, 100, 100, 100, 100, 100, 100 };     // what raising it stops at: more for a character brought
+	                                                                  // from OpenMW with more, whose console sets any (saved)
 	int attrSkillUps[8] = {};          // major / minor skill increases per governing attribute this level
 	float attrDamage[8] = {}, skillDamage[27] = {};   // Damage Attribute / Skill until restored
 	// What lasting effects took below 0 (OpenMW keeps the modifier whole and shows max(0, base + modifier)):
@@ -42,7 +44,8 @@ struct PlayerStats
 	std::unordered_set<std::string> booksRead;   // skill books already read (lowercase ids)
 	std::string selectedSpell;
 	// Quick keys (ZL + D-pad up / right / down / left): "inv:<item>" or "magic:<spell or item:id>"
-	std::string quickKeys[4];
+	static const int kQuickSlots = 8;         // the quick wheel's; the first four were the 3DS's D-pad
+	std::string quickKeys[kQuickSlots];
 	std::unordered_map<std::string, int> powerUsedDay;
 	// Bloodmoon's werewolf (OpenMW's NpcStats): in wolf form, kills since the last change to it, and whether
 	// SetWerewolfAcrobatics was asked for; saved. The state alone: the form's own rules read it (World::setWerewolf)

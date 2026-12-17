@@ -1,6 +1,7 @@
 // EXPECT values: player stats, saves, console, memory, menus and maps
 #include <optional>
-#include <3ds.h>
+#include "platform/gpumem.hpp"
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -24,7 +25,7 @@ extern const char* g_playerBlock;
 // should, else the first step that didn't
 static int cardSlicesSteps()
 {
-	const char* path = "sdmc:/3ds/mw3ds/slices-test.bin";
+	const char* path = "ux0:data/vitawind/slices-test.bin";
 	remove(path);
 	u8 a[100], b[50], b2[50], c[70];
 	for (int i = 0; i < 100; i++)
@@ -297,7 +298,7 @@ std::optional<bool> numberOfState(Session& s, const std::string& what, const std
 	else if (what == "picklooked") { extern int g_pickLooked; v = (float)g_pickLooked; }   // references the crosshair's pick looked at so far
 	else if (what == "hudwhole") v = (float)s.hudWholeDraws;    // the HUD's whole draws so far (Session::drawHudKept)
 	else if (what == "hudpart") v = (float)s.hudPartDraws;      // ... and the draws of its minimap (and bars) alone
-	else if (what == "linearfree") v = (float)(linearSpaceFree() / 1024);   // KB of linear memory free
+	else if (what == "linearfree") v = (float)(gpuMemAvail() / 1024);   // KB of linear memory free
 	else if (what == "spritesasked" || what == "spritesdrawn")   // the last view's particle sprites: wanted / drawn
 	{
 		int asked, drawn;

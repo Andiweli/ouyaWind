@@ -1,7 +1,7 @@
 // The dialogue responses kept on the card instead of the heap. Of 27,000 responses (Bloodmoon's data) only the Voice
 // topics' 6,000 are needed at any moment (Hello, Idle, Attack ... said around the player); the topics, greetings and
 // persuasion answers are needed while someone talks. Held in the heap as they were, they took 2.5 MB of an Old 3DS's
-// 39 MB, room for one more cell. At the load they go to the card (sdmc:/3ds/mw3ds/dialogue.bin), each topic's
+// 39 MB, room for one more cell. At the load they go to the card (ux0:data/vitawind/dialogue.bin), each topic's
 // answers one slice; a talk reads back the topics it looks at, and they go again once it is over.
 //
 // The file is kept from one start to the next (components/misc/cardslices.hpp): a start with the same data writes
@@ -9,7 +9,7 @@
 // when read (Atom finds its own copy).
 // Each response keeps its number in load order (uid): a save's cleared answers ("speaker|uid") stay the same ones.
 // Without a card (the file can't be written) every topic stays in the heap, as before. The main thread only.
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,11 +25,10 @@
 #include "platform/console.hpp"
 #include "platform/memstat.hpp"
 
-extern "C" u32 __ctru_heap_size;
 
 namespace
 {
-const char* const kPath = "sdmc:/3ds/mw3ds/dialogue.bin";
+const char* const kPath = "ux0:data/vitawind/dialogue.bin";
 CardSlices s_file(kPath, 1);         // (1: putInfo's layout)
 
 std::vector<Topic*> s_loaded;        // spilled topics read back for a talk
@@ -373,7 +372,7 @@ const std::vector<Info>& topicInfos(World& w, const Topic& t)
 {
 	if (!t.spilled || !t.infos.empty() || t.spillCount == 0)
 		return t.infos;
-	u64 start = osGetTime();
+	u64 start = sysTimeMs();
 	std::vector<u8> big;
 	const u8* slice = openRead() ? readSlice(t.spillOff, t.spillLen, big) : nullptr;
 	if (!slice)
@@ -393,7 +392,7 @@ const std::vector<Info>& topicInfos(World& w, const Topic& t)
 	}
 	// (heap kept: a long talk late in a game on an Old 3DS, its cells' memory first, as a cell read waits for)
 	size_t need = (size_t)t.spillCount * (sizeof(Info) + 2 * sizeof(Cond)) + t.spillLen;
-	if (heapInUse() + need + (512u << 10) > __ctru_heap_size && w.memoryLowHook)
+	if (heapInUse() + need + (512u << 10) > sysHeapBytes() && w.memoryLowHook)
 		w.memoryLowHook(true);
 	Reader r{ slice, slice + t.spillLen };
 	u32 n = r.u();
@@ -410,7 +409,7 @@ const std::vector<Info>& topicInfos(World& w, const Topic& t)
 	s_loadedBytes += infoBytes(t.infos);
 	s_talkTopics++;
 	s_talkBytes += t.spillLen;
-	s_talkMs += osGetTime() - start;
+	s_talkMs += sysTimeMs() - start;
 	return t.infos;
 }
 
@@ -447,7 +446,7 @@ int topicProbe(World& w, const Topic& t, int ref, const std::function<int(const 
 		s_cls = lower(sa->cls);
 		s_fac = lower(sa->faction);
 	}
-	u64 start = osGetTime();
+	u64 start = sysTimeMs();
 	std::vector<u8> big;
 	const u8* slice = openRead() ? readSlice(t.spillOff, t.spillLen, big) : nullptr;
 	if (!slice)
@@ -526,7 +525,7 @@ int topicProbe(World& w, const Topic& t, int ref, const std::function<int(const 
 	}
 	if (!r.ok)
 		monitorOnce("topicdamaged", "dialogue: %s's responses on the card are damaged", t.name.c_str());
-	s_talkMs += osGetTime() - start;
+	s_talkMs += sysTimeMs() - start;
 	return result;
 }
 

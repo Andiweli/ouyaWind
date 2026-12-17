@@ -29,7 +29,7 @@ import sys
 import time
 from pathlib import Path
 
-os.environ["MW3DS_PLUGINS"] = ""       # Morrowind.esm (and the add-ons asked for) alone, as the OpenMW run loads
+os.environ["VITAWIND_PLUGINS"] = ""       # Morrowind.esm (and the add-ons asked for) alone, as the OpenMW run loads
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools" / "convert"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -88,7 +88,7 @@ def run_from(start, cells, dialogue, stall, out):
     it got to the end."""
     golden_openmw.MOD = MOD
     user = golden_openmw.write_setup()
-    (WORK / "data" / "scripts" / "mw3ds_golden" / "plan.lua").write_text(lua_plan(cells, start, dialogue))
+    (WORK / "data" / "scripts" / "vwind_golden" / "plan.lua").write_text(lua_plan(cells, start, dialogue))
     script = WORK / "startup.txt"
     # (god mode, and the game's run-once script: a run started past the menu does not get it)
     script.write_text("tgm\nStartScript Startup\n")

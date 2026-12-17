@@ -1,8 +1,8 @@
 """Readers for Morrowind's BSA archives and ESM/ESP record files.
 
-The game's records come from Morrowind.esm and the plugins in MW3DS_PLUGINS (";"-separated .esp / .esm names in
+The game's records come from Morrowind.esm and the plugins in VITAWIND_PLUGINS (";"-separated .esp / .esm names in
 Data Files, in load order), merged as OpenMW merges them: read_game() and load_db() give the merged records,
-read_records() one file as it is. Text in them is in the release's code page, MW3DS_ENCODING (OpenMW's --encoding
+read_records() one file as it is. Text in them is in the release's code page, VITAWIND_ENCODING (OpenMW's --encoding
 names): win1252 (English, German, French ...), win1250 (Polish, Czech ...) or win1251 (Russian).
 """
 import hashlib
@@ -16,23 +16,23 @@ import os
 
 from envfile import require
 
-MORROWIND_DIR = Path(require("MW3DS_MORROWIND_DIR", "the folder of your Morrowind install (with Morrowind.ini and Data Files)"))
+MORROWIND_DIR = Path(require("VITAWIND_MORROWIND_DIR", "the folder of your Morrowind install (with Morrowind.ini and Data Files)"))
 DATA_FILES = MORROWIND_DIR / "Data Files"
 # Extra mod folders laid over Data Files (";"-separated, later ones win), each laid out like Data Files
 # (meshes\..., textures\...). Nothing is copied into the Morrowind install.
-OVERLAYS = [Path(p) for p in os.environ.get("MW3DS_OVERLAY_DIRS", "").split(";") if p.strip()]
+OVERLAYS = [Path(p) for p in os.environ.get("VITAWIND_OVERLAY_DIRS", "").split(";") if p.strip()]
 
 ENCODINGS = {"win1252": "cp1252", "win1250": "cp1250", "win1251": "cp1251"}
-ENCODING = (os.environ.get("MW3DS_ENCODING") or "win1252").strip().lower()
+ENCODING = (os.environ.get("VITAWIND_ENCODING") or "win1252").strip().lower()
 if ENCODING not in ENCODINGS:
-    raise SystemExit(f"MW3DS_ENCODING={ENCODING}: use one of {', '.join(ENCODINGS)}")
+    raise SystemExit(f"VITAWIND_ENCODING={ENCODING}: use one of {', '.join(ENCODINGS)}")
 CODEC = ENCODINGS[ENCODING]
 
 MASTER = "Morrowind.esm"
-# The Tribunal add-on (MW3DS_TRIBUNAL=1, or a converter's --tribunal): Tribunal.esm loaded after Morrowind.esm and
+# The Tribunal add-on (VITAWIND_TRIBUNAL=1, or a converter's --tribunal): Tribunal.esm loaded after Morrowind.esm and
 # before any plugin. Off, the data is exactly the vanilla game's
 TRIBUNAL = "Tribunal.esm"
-# The Bloodmoon add-on (MW3DS_BLOODMOON=1, or a converter's --bloodmoon): Bloodmoon.esm loaded after Tribunal.esm (when
+# The Bloodmoon add-on (VITAWIND_BLOODMOON=1, or a converter's --bloodmoon): Bloodmoon.esm loaded after Tribunal.esm (when
 # that is on too) and before any plugin. It must come after Tribunal: both issue the add-ons' werewolf, companion and
 # summon settings, and Bloodmoon's values are the ones the game was played with (Morrowind.ini's GameFile order)
 BLOODMOON = "Bloodmoon.esm"
@@ -44,12 +44,12 @@ def _flag(name):
 
 def tribunal():
     """The Tribunal add-on is on (read each time: a converter's --tribunal sets it after this module is loaded)."""
-    return _flag("MW3DS_TRIBUNAL")
+    return _flag("VITAWIND_TRIBUNAL")
 
 
 def bloodmoon():
     """The Bloodmoon add-on is on (read each time, as tribunal())."""
-    return _flag("MW3DS_BLOODMOON")
+    return _flag("VITAWIND_BLOODMOON")
 
 
 def out_of_scope():
@@ -58,7 +58,7 @@ def out_of_scope():
     return (set() if bloodmoon() else {"bloodmoon.esm"}) | (set() if tribunal() else {"tribunal.esm"})
 
 
-PLUGINS = [p.strip() for p in os.environ.get("MW3DS_PLUGINS", "").split(";") if p.strip()]
+PLUGINS = [p.strip() for p in os.environ.get("VITAWIND_PLUGINS", "").split(";") if p.strip()]
 
 
 def text(d):
@@ -295,7 +295,7 @@ def load_order():
     plugin's masters checked: every one must be loaded before it, and none may be an add-on that is off (out of
     this project's scope)."""
     order = [game_path(DATA_FILES, MASTER)]
-    for on, name, env in ((tribunal(), TRIBUNAL, "MW3DS_TRIBUNAL"), (bloodmoon(), BLOODMOON, "MW3DS_BLOODMOON")):
+    for on, name, env in ((tribunal(), TRIBUNAL, "VITAWIND_TRIBUNAL"), (bloodmoon(), BLOODMOON, "VITAWIND_BLOODMOON")):
         if not on:
             continue
         path = game_path(DATA_FILES, name)
@@ -305,15 +305,15 @@ def load_order():
     for name in PLUGINS:
         path = game_path(DATA_FILES, name)
         if not path.is_file():
-            raise SystemExit(f"MW3DS_PLUGINS: {name} is not in {DATA_FILES}")
+            raise SystemExit(f"VITAWIND_PLUGINS: {name} is not in {DATA_FILES}")
         loaded = {p.name.lower() for p in order}
         for m in masters(path):
             if m.lower() in out_of_scope():
-                raise SystemExit(f"MW3DS_PLUGINS: {name} needs {m}; only Morrowind.esm content (and Tribunal.esm or "
-                                 f"Bloodmoon.esm with their add-on: MW3DS_TRIBUNAL=1, MW3DS_BLOODMOON=1) is "
+                raise SystemExit(f"VITAWIND_PLUGINS: {name} needs {m}; only Morrowind.esm content (and Tribunal.esm or "
+                                 f"Bloodmoon.esm with their add-on: VITAWIND_TRIBUNAL=1, VITAWIND_BLOODMOON=1) is "
                                  f"supported")
             if m.lower() not in loaded:
-                raise SystemExit(f"MW3DS_PLUGINS: {name} needs {m}, which is not loaded before it")
+                raise SystemExit(f"VITAWIND_PLUGINS: {name} needs {m}, which is not loaded before it")
         order.append(path)
     return order
 
@@ -600,7 +600,7 @@ def _remap_land(r, fi, ltex_ids, gindex):
 
 
 def read_game(wanted=None):
-    """The game's records: Morrowind.esm with the plugins of MW3DS_PLUGINS laid over it as OpenMW does. A later
+    """The game's records: Morrowind.esm with the plugins of VITAWIND_PLUGINS laid over it as OpenMW does. A later
     record of the same type and ID replaces the whole record and one with DELE removes it; cells merge their
     references by number (a plugin changes, deletes or adds some, MVRF moves one to another exterior cell);
     a topic's responses merge by INAM in the PNAM chain; LAND takes the later file's whole record."""

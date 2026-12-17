@@ -1,6 +1,7 @@
 // Test driver: see source/testdrive/testdrive.hpp
 #include <optional>
-#include <3ds.h>
+#include "platform/pad.hpp"
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -16,7 +17,7 @@ extern const char* g_playerBlock;
 extern const char* g_playerPushed;
 #include "testdrive/testhelpers.hpp"
 
-bool g_testFailed = false;          // a drive or expect FAIL happened (MW3DS_FAILFAST: the run stops at the first)
+bool g_testFailed = false;          // a drive or expect FAIL happened (VITAWIND_FAILFAST: the run stops at the first)
 // Where SNAP:moved was taken (EXPECT:moved measures from it)
 float s_movedFrom[2] = { 0.0f, 0.0f };
 
@@ -189,7 +190,7 @@ void TestDriver::fail(const char* why)
 	if (shots < 20)
 	{
 		char path[64];
-		snprintf(path, sizeof(path), "sdmc:/3ds/mw3ds/fail_%02d.bmp", shots++);
+		snprintf(path, sizeof(path), "ux0:data/vitawind/fail_%02d.bmp", shots++);
 		failShot = path;
 	}
 	kind = NONE;

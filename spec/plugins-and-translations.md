@@ -15,7 +15,7 @@ are out.
 
 ## 1. Load order
 
-`MW3DS_PLUGINS` lists the plugins (`;`-separated, names in Data Files), in load order, after `Morrowind.esm`. Each
+`VITAWIND_PLUGINS` lists the plugins (`;`-separated, names in Data Files), in load order, after `Morrowind.esm`. Each
 plugin's `MAST` entries must name files loaded before it. OpenMW takes its content list from `openmw.cfg`; we take
 it from `.env` so a conversion doesn't depend on a launcher. The plugins' contents (and the text encoding) are part
 of the cell cache key and the texture cache key: another plugin set converts again.
@@ -66,7 +66,7 @@ of the cell cache key and the texture cache key: another plugin set converts aga
 
 ## 6. Text
 
-- Record text is 8-bit in the release's code page. `MW3DS_ENCODING` takes OpenMW's `--encoding` names: `win1252`
+- Record text is 8-bit in the release's code page. `VITAWIND_ENCODING` takes OpenMW's `--encoding` names: `win1252`
   (default: English, German, French, Italian, Spanish), `win1250` (Polish, Czech, Hungarian), `win1251` (Russian).
   The converter decodes every game string with it (IDs, names, dialogue, books, scripts, `Morrowind.ini`, the
   font's glyph slots) and writes UTF-8; the engine draws UTF-8. File paths inside NIFs and BSAs stay as before.

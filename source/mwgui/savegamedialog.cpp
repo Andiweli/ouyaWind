@@ -1,4 +1,6 @@
 #include "mwgui/savegamedialog.hpp"
+#include "mwstate/omwsave.hpp"
+#include "platform/pad.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -22,7 +24,7 @@ static std::string formatTime(u64 ms)
 {
 	if (ms == 0)
 		return "";
-	// osGetTime counts from 1900-01-01; time_t from 1970-01-01
+	// sysTimeMs counts from 1900-01-01; time_t from 1970-01-01
 	time_t t = (time_t)(ms / 1000 - 2208988800ULL);
 	struct tm* tm = gmtime(&t);
 	char buf[32];
@@ -51,12 +53,15 @@ static void parseMeta(char* line, SaveInfo& out);
 // and "-\t<file>" a save deleted, the later line winning. A save it doesn't know (an older build's, or one copied
 // onto the card) is read from its .meta; then, or once it holds many more lines than saves, it is written again whole.
 // The .meta files are still written beside the saves (older builds read them)
-static const char* const kSaveIndex = "sdmc:/3ds/mw3ds/saves/index.txt";
+static const char* const kSaveIndex = "ux0:data/vitawind/saves/index.txt";
 
 static std::string fileOf(const std::string& path)
 {
 	return path.substr(path.find_last_of('/') + 1);
 }
+
+// (the autosave's writes since the start, and the one that was only a game brought from OpenMW)
+static u32 s_autosaveWrites = 0, s_importWrite = 0;
 
 static void appendIndex(const std::string& line)
 {
@@ -76,7 +81,9 @@ void writeSaveMeta(const char* savePath, const std::string& name, const std::str
 	// read, as every directory read on the card right after the save's write took seconds on the console; the saves
 	// are read once only when nothing has listed them yet (a test's SAVE with the Saves screen never opened)
 	u32 order = 0;
-	if (strcmp(savePath, kAutosavePath) != 0)
+	if (strcmp(savePath, kAutosavePath) == 0)
+		s_autosaveWrites++;
+	else
 	{
 		g_lastSavePath = savePath;
 		if (g_nextOrder == 0)
@@ -293,12 +300,35 @@ std::vector<SaveInfo> savesList(const char* dataDir)
 			bundled.push_back(s);
 		}
 	}
+	// The OpenMW port's, newest first: each one's head says whose it is. Read once: nobody writes them while this runs, and
+	// the heads of 27 took the Vita 0.6 s each time the list was made again, after every save
+	static std::vector<SaveInfo> openmw;
+	static bool openmwRead = false;
+	for (auto& p : openmwRead ? std::vector<std::string>() : omwSaves())
+	{
+		OmwHead h;
+		if (!omwHead(p, h))
+			continue;
+		SaveInfo s;
+		s.path = p;
+		s.bundled = s.openmw = true;
+		s.name = h.name;
+		s.place = h.place;
+		s.title = h.place.empty() ? h.name : h.name + " - " + h.place;
+		s.level = h.level;
+		s.time = h.time;
+		s.detail = "OpenMW, Level " + std::to_string(h.level) + ", " + formatTime(h.time);
+		openmw.push_back(s);
+	}
+	openmwRead = true;
+	std::sort(openmw.begin(), openmw.end(), [](const SaveInfo& a, const SaveInfo& b) { return a.time > b.time; });
 	for (auto& s : mine)
 		if (s.time)
 			s.detail += ", " + formatTime(s.time);
 	if (!out.empty() && out[0].time)
 		out[0].detail += ", " + formatTime(out[0].time);
 	out.insert(out.end(), mine.begin(), mine.end());
+	out.insert(out.end(), openmw.begin(), openmw.end());
 	out.insert(out.end(), bundled.begin(), bundled.end());
 	s_saveCache = out;
 	s_saveCacheDir = dataDir;
@@ -320,8 +350,8 @@ static void forgetSave(const std::string& path)
 
 std::string saveNewPath()
 {
-	mkdir("sdmc:/3ds", 0777);
-	mkdir("sdmc:/3ds/mw3ds", 0777);
+	mkdir("ux0:data", 0777);
+	mkdir("ux0:data/vitawind", 0777);
 	mkdir(kSaveDir, 0777);
 	// the first number free: past those the kept list holds without asking the card (one check, of that one)
 	for (int i = 1; i < 1000; i++)
@@ -337,6 +367,45 @@ std::string saveNewPath()
 	return std::string(kSaveDir) + "/save_999.json";
 }
 
+void autosaveIsImport()
+{
+	s_importWrite = s_autosaveWrites + 1;
+}
+
+bool keepAutosave(const char* dataDir)
+{
+	SaveInfo a;
+	if (!readInfo(kAutosavePath, a) || (s_importWrite && s_autosaveWrites == s_importWrite))
+		return true;                       // (none to keep)
+	for (const SaveInfo& s : savesList(dataDir))
+		if (!s.autosave && !s.bundled && s.time && s.time == a.time && s.name == a.name)
+			return true;
+	const std::string to = saveNewPath();
+	struct stat st;
+	if (stat(to.c_str(), &st) == 0)
+		return false;                      // (every number taken: nothing is written over)
+	FILE *in = fopen(kAutosavePath, "rb"), *out = in ? fopen(to.c_str(), "wb") : nullptr;
+	bool ok = in && out;
+	std::vector<char> buf(64 * 1024);
+	for (size_t n; ok && (n = fread(buf.data(), 1, buf.size(), in)) > 0;)
+		ok = fwrite(buf.data(), 1, n, out) == n;
+	ok = ok && !ferror(in);
+	if (in)
+		fclose(in);
+	if (out && fclose(out) != 0)
+		ok = false;
+	if (!ok)
+	{
+		if (out)
+			remove(to.c_str());
+		logf("save: the autosave couldn't be copied to %s", to.c_str());
+		return false;
+	}
+	writeSaveMeta(to.c_str(), a.name, a.place, a.level, a.time - g_saveClockShiftMs);
+	logf("save: the autosave (%s) kept as %s", a.title.c_str(), to.c_str());
+	return true;
+}
+
 void saveRow(const std::vector<SaveInfo>& saves, size_t i, std::string& left, std::string& right)
 {
 	const SaveInfo& s = saves[i];
@@ -346,12 +415,14 @@ void saveRow(const std::vector<SaveInfo>& saves, size_t i, std::string& left, st
 	left = s.place.empty() ? s.title : names ? s.name + " - " + s.place : s.place;
 	if (s.autosave)
 		left = "Autosave: " + left;
+	else if (s.openmw)
+		left = "OpenMW: " + left;
 	else if (s.bundled)
 		left = "Starting point: " + left;
 	right.clear();
 	if (s.level > 0)
 		right = "Lv " + std::to_string(s.level);
-	if (s.time && !s.bundled)
+	if (s.time && (!s.bundled || s.openmw))
 	{
 		time_t t = (time_t)(s.time / 1000 - 2208988800ULL);
 		const struct tm* tm = gmtime(&t);
@@ -442,8 +513,37 @@ bool uiSaveFilter(SaveFilter& f, UiList& rows, const std::vector<SaveInfo>& save
 }
 
 // Save a new game or load any save (autosave, your saves, bundled starting points)
+void Session::deleteSave(int at)
+{
+	remove(saveList[at].path.c_str());
+	remove((saveList[at].path + ".meta").c_str());
+	logf("saves: deleted %s", saveList[at].path.c_str());
+	forgetSave(saveList[at].path);
+	appendIndex("-\t" + fileOf(saveList[at].path) + "\n");
+	saveList = savesList(dataDir);        // (the selection is kept within the list next frame)
+	notify("Save deleted.");
+}
+
+bool Session::makeSave()
+{
+	std::string path = saveNewPath();
+	if (!w.saveGame(path.c_str()))
+		return false;
+	notify("Game saved.");
+	addSaveToList(saveList);
+	// (the list shows the save just made: on another character's saves it goes to this one's)
+	if (!saveFilter.name.empty() && saveFilter.name != g_lastSaveInfo.name)
+		saveFilter.name = g_lastSaveInfo.name;
+	return true;
+}
+
 void Session::drawSaves()
 {
+	if (wideScreen())
+	{
+		drawWideSaves();
+		return;
+	}
 	header("Saves");
 	// (the list of characters, while it is open, takes the screen)
 	if (uiSaveFilter(saveFilter, list, saveList, 24, 22, !deletingSave))
@@ -483,13 +583,7 @@ void Session::drawSaves()
 					yn = i;
 			if (yn == 0)
 			{
-				remove(saveList[at].path.c_str());
-				remove((saveList[at].path + ".meta").c_str());
-				logf("saves: deleted %s", saveList[at].path.c_str());
-				forgetSave(saveList[at].path);
-				appendIndex("-\t" + fileOf(saveList[at].path) + "\n");
-				saveList = savesList(dataDir);        // (the selection is kept within the list next frame)
-				notify("Save deleted.");
+				deleteSave(at);
 			}
 			if (yn >= 0 || (uiIn().down & KEY_B))
 			{
@@ -512,15 +606,7 @@ void Session::drawSaves()
 	}
 	else if (b == 0 && canSave)
 	{
-		std::string path = saveNewPath();
-		if (w.saveGame(path.c_str()))
-		{
-			notify("Game saved.");
-			addSaveToList(saveList);
-			// (the list shows the save just made: on another character's saves it goes to this one's)
-			if (!saveFilter.name.empty() && saveFilter.name != g_lastSaveInfo.name)
-				saveFilter.name = g_lastSaveInfo.name;
-		}
+		makeSave();
 	}
 	else if ((b == 1 || (pick >= 0 && (uiIn().down & KEY_A))) && canLoad)
 	{

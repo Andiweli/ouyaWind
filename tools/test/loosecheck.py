@@ -41,11 +41,11 @@ def check(ok, what):
 def use_install(mw_dir, overlays, made_up=False):
     """Import mwfiles for this install and these overlays (it reads them when imported). A made-up install has no
     plugins and the default encoding; a real one keeps your settings (.env)."""
-    os.environ["MW3DS_MORROWIND_DIR"] = str(mw_dir)
-    os.environ["MW3DS_OVERLAY_DIRS"] = ";".join(str(d) for d in overlays)
+    os.environ["VITAWIND_MORROWIND_DIR"] = str(mw_dir)
+    os.environ["VITAWIND_OVERLAY_DIRS"] = ";".join(str(d) for d in overlays)
     if made_up:
-        os.environ["MW3DS_PLUGINS"] = ""
-        os.environ["MW3DS_ENCODING"] = "win1252"
+        os.environ["VITAWIND_PLUGINS"] = ""
+        os.environ["VITAWIND_ENCODING"] = "win1252"
     import mwfiles
     return mwfiles
 
@@ -75,7 +75,7 @@ def write_bsa(path, files):
 
 def made_up():
     """Mixed-case Data Files, an overlay and a BSA in a temp folder, looked up by the names records use."""
-    tmp = Path(tempfile.mkdtemp(prefix="mw3ds-loose-"))
+    tmp = Path(tempfile.mkdtemp(prefix="vitawind-loose-"))
     data = tmp / "Morrowind" / "Data Files"
     over = tmp / "Mod" / "00 Core"
     files = {
@@ -215,7 +215,7 @@ def answer(found, roots_dirs):
 
 def real(out_json):
     from envfile import require
-    mw_dir = require("MW3DS_MORROWIND_DIR", "the folder of your Morrowind install")
+    mw_dir = require("VITAWIND_MORROWIND_DIR", "the folder of your Morrowind install")
     mwfiles = use_install(mw_dir, [ROOT / d for d in MOD_OVERLAYS])
     overlays = mwfiles.OVERLAYS
     dirs = overlays + [mwfiles.DATA_FILES]
@@ -249,7 +249,7 @@ def real(out_json):
 def mirror(in_json):
     """The --real run's files as empty files on this machine's file system, the same names looked up."""
     got = json.loads(Path(in_json).read_text(encoding="utf-8"))
-    tmp = Path(tempfile.mkdtemp(prefix="mw3ds-mirror-"))
+    tmp = Path(tempfile.mkdtemp(prefix="vitawind-mirror-"))
     *overlay_files, data_files = got["roots"]
     overlays = [tmp / f"overlay{i}" for i in range(len(overlay_files))]
     data = tmp / "Morrowind" / "Data Files"

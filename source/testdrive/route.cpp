@@ -1,5 +1,5 @@
 // The driver's routes: the path grid, dead ends, flood fill
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

@@ -1,5 +1,9 @@
+#include <algorithm>
 // A scripted run's step each frame: input, setup, checks and the test driver
-#include <3ds.h>
+#include "mwstate/omwsave.hpp"
+#include "mwinput/bindings.hpp"
+#include "platform/sys.hpp"
+#include "platform/pad.hpp"
 #include <citro2d.h>
 #include <citro3d.h>
 #include <cmath>
@@ -14,7 +18,6 @@
 #include "mwinput/inputmanagerimp.hpp"
 #include "testdrive/steprunner.hpp"
 
-extern "C" u32 __ctru_heap_size, __ctru_linear_heap_size;
 
 // One frame of a scripted run (autoinput.txt): the step's input, what it sets up and checks, the test driver
 void runScriptedStep(Session* session, ScriptedSteps& autoinput, size_t& inputIndex, float& inputTime, float& dt, PlayerInput& in, u32& down, u32& held, UiInput& ui, bool& touching, bool& autoShotNow, TestDriver& driver, bool& chainMode, bool& stepBlocking, bool& stepShot)
@@ -68,7 +71,7 @@ void runScriptedStep(Session* session, ScriptedSteps& autoinput, size_t& inputIn
 	{
 		g_testLayout = g_controlLayout = s.layout;
 		g_testClassicPad = s.classicPad;
-		static const char* kNames[4] = { "skyrim", "classic", "goldeneye", "stylus" };
+		static const char* kNames[5] = { "skyrim", "classic", "goldeneye", "stylus", "vita" };
 		logf("test: controls %s%s", kNames[s.layout], s.classicPad == 1 ? " (its own buttons)" : s.classicPad == 2 ? " (its own buttons, an Old 3DS's)" : "");
 	}
 	if (first && s.frameCap >= 0)
@@ -118,6 +121,21 @@ void runScriptedStep(Session* session, ScriptedSteps& autoinput, size_t& inputIn
 		classicInput(state, cl, s.moveX, s.moveY, held, pressed, released, dt, oldPad);
 		cl.jump |= s.jump && first;
 		in = cl;
+	}
+	else if (vitaControls())
+	{
+		// CONTROLS:vita: the step's stick and look are the Vita's two sticks, its keys the buttons, through the player's bindings
+		PlayerInput v = {};
+		v.quick = -1;
+		v.moveX = s.moveX;
+		v.moveY = s.moveY;
+		v.lookX = s.lookX * lookScale();
+		static u32 lastHeld = 0;
+		const u32 released = first ? lastHeld & ~held : 0, pressed = first ? held & ~lastHeld : 0;
+		lastHeld = held;
+		bindingsInput(v, held, pressed, released, dt);
+		v.jump |= s.jump && first;
+		in = v;
 	}
 	else if (stylusLayout())
 	{
@@ -183,7 +201,7 @@ void runScriptedStep(Session* session, ScriptedSteps& autoinput, size_t& inputIn
 	}
 	if (first && !s.saveAs.empty())
 	{
-		std::string p = "sdmc:/3ds/mw3ds/test_" + s.saveAs + ".sav";
+		std::string p = "ux0:data/vitawind/test_" + s.saveAs + ".sav";
 		logf("test: saved %s%s: %s", p.c_str(), s.saveLegacy ? " (version 1)" : "",
 			session->w.saveGame(p.c_str(), s.saveLegacy) ? "ok" : "FAILED");
 	}
@@ -191,7 +209,14 @@ void runScriptedStep(Session* session, ScriptedSteps& autoinput, size_t& inputIn
 	{
 		// @autosave: the door autosave itself (the file travel and the AUTOSAVE token write)
 		session->reloadPath = s.loadFrom == "@autosave" && session->savePath ? session->savePath
-			: "sdmc:/3ds/mw3ds/test_" + s.loadFrom + ".sav";
+			: "ux0:data/vitawind/test_" + s.loadFrom + ".sav";
+		// LOAD:omw/<character>/<save>: one of OpenMW's (% for a space)
+		if (s.loadFrom.compare(0, 4, "omw/") == 0)
+		{
+			std::string name = s.loadFrom.substr(4);
+			std::replace(name.begin(), name.end(), '%', ' ');
+			session->reloadPath = std::string(kOmwSaveDir) + "/" + name + ".omwsave";
+		}
 		session->wantReload = true;
 		logf("test: loading %s", session->reloadPath.c_str());
 	}

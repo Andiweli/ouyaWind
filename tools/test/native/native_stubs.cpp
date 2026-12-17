@@ -1,5 +1,6 @@
-// What the 3DS provided and the native test build (tools/test/native) stands in for: the sdmc:/ folder,
-// the log, the linear heap, and the parts that update the build or watch for hangs.
+// What the console provides and the native test build (tools/test/native) stands in for: the system (platform/sys.hpp:
+// one thread, the host's clock), the memory card's folder, the log, the GPU's memory pools, the pad, the sound output
+// (a WAV when asked for), and the parts that watch for hangs.
 #undef fopen
 #undef stat
 #undef remove
@@ -32,33 +33,123 @@
 #define sysRmdir(p) ::rmdir(p)
 #endif
 #ifdef _WIN32
+#include "platform/movieplayer.hpp"
 #include "native_crash.inc"        // (Windows only: a crash logger, a profiler and a guard-page allocator)
 #endif
 
-#include <3ds.h>
+#include <thread>
 #include <citro3d.h>
 #include "mwsound/soundmanagerimp.hpp"
+#include "mwsound/mixer.hpp"
+#include "platform/audioout.hpp"
+#include "platform/display.hpp"
+#include "platform/gpumem.hpp"
 #include "platform/linear.hpp"
+#include "platform/pad.hpp"
+#include "platform/sys.hpp"
+#include "platform/textinput.hpp"
 #include "components/debug/debuglog.hpp"
 
-extern "C" { u32 __ctru_heap_size = 92380U * 1024, __ctru_linear_heap_size = 32768U * 1024; }
-// NATIVE_OLD3DS=1: the Old 3DS split (source/platform/heaps.cpp): the linear heap the game counts against is smaller
-static struct NativeOld3dsHeaps
+// ---- the system: one thread, the host's clock
+
+// The game's heap, as the Vita's (platform/vita/boot.cpp: 192 MB). NATIVE_HEAP_KB=n: that much instead (the memory
+// checker caps malloc there: native_heap.cpp)
+size_t sysHeapBytes()
 {
-	NativeOld3dsHeaps()
+	static size_t bytes = 0;
+	if (!bytes)
 	{
-		const char* o = getenv("NATIVE_OLD3DS");
-		if (o && o[0] == '1')
-		{
-			__ctru_linear_heap_size = 22U << 20;
-			__ctru_heap_size = 39U << 20;
-		}
-		// NATIVE_HEAP_KB=n: the heap that much smaller or larger, as the console's own use leaves it (the Old 3DS had
-		// 3.3 MB more of its heap in use than this checker at the same point of a save's load)
-		if (const char* k = getenv("NATIVE_HEAP_KB"))
-			__ctru_heap_size = (u32)atoi(k) * 1024U;
+		const char* k = getenv("NATIVE_HEAP_KB");
+		bytes = k ? (size_t)atoi(k) * 1024u : (size_t)192 << 20;
 	}
-} s_nativeOld3dsHeaps;
+	return bytes;
+}
+void sysInit() {}
+bool sysListDir(const char* path, const std::function<void(const char*, bool)>& fn)
+{
+	std::string dir = nativePath(path);
+	DIR* d = ::opendir(dir.c_str());
+	if (!d)
+		return false;
+	while (dirent* e = ::readdir(d))
+	{
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+			continue;
+		struct stat st;
+		std::string full = dir + "/" + e->d_name;
+		fn(e->d_name, ::stat(full.c_str(), &st) == 0 && S_ISDIR(st.st_mode));
+	}
+	::closedir(d);
+	return true;
+}
+bool sysIsMainThread() { return true; }
+uintptr_t sysThreadSelf() { return 1; }
+// (as the Vita counts: microseconds)
+u64 sysTick()
+{
+	return (u64)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+// (from 1900 as the console counts: saves turn it into a date)
+u64 sysTimeMs()
+{
+	return 2208988800000ULL + (u64)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+void sysSleepNs(s64 ns)
+{
+	std::this_thread::sleep_for(std::chrono::nanoseconds(ns));
+}
+// (one thread: a lock is never waited on)
+void sysLockInit(SysLock*) {}
+void sysLock(SysLock*) {}
+void sysUnlock(SysLock*) {}
+bool sysTryLock(SysLock*) { return true; }
+void sysLock(SysRecursiveLock*) {}
+void sysUnlock(SysRecursiveLock*) {}
+void sysEventInit(SysEvent* e) { e->state = 0; }
+void sysEventSignal(SysEvent* e) { e->state = 1; }
+bool sysEventWait(SysEvent* e, s64) { return e->state == 1; }
+void sysEventFree(SysEvent*) {}
+// One thread only: a thread can't be made, and the game then does that work on the spot (mwworld/scene.cpp streaming)
+SysThread* sysThreadCreate(void (*)(void*), void*, size_t, int, SysCore, const char*) { return nullptr; }
+bool sysThreadJoin(SysThread*, s64) { return true; }
+void sysThreadFree(SysThread*) {}
+
+// ---- the pad: nothing pressed (the scripted steps press the buttons), the system keyboard answers for the tester
+
+void padInit() {}
+void padScan() {}
+u32 padDown() { return 0; }
+u32 padHeld() { return 0; }
+u32 padUp() { return 0; }
+PadStick padLeftStick() { return { 0, 0 }; }
+PadStick padRightStick() { return { 0, 0 }; }
+PadTouch padTouch() { return { 0, 0 }; }
+void padMotionStart() {}
+void padMotionStop() {}
+bool padGyroDps(float out[3]) { out[0] = out[1] = out[2] = 0.0f; return false; }
+bool padAccel(float out[3]) { out[0] = out[2] = 0.0f; out[1] = -512.0f; return false; }      // (lying flat)
+bool textInput(char* out, size_t outSize, const char*, const char*, TextInputKind, int, bool)
+{
+	snprintf(out, outSize, "Tester");
+	return true;
+}
+
+// ---- no system movie player: the scripts go on as if the movie weren't there
+bool movieOpen(const char*) { return false; }
+bool movieGoes() { return false; }
+C3D_Tex* moviePicture() { return nullptr; }
+void movieClose() {}
+
+// ---- no diagnostic screen (the software GPU draws the 3DS's two screens for a SHOT: native_gpu.cpp)
+
+bool diagInit() { return true; }
+void diagFrame() {}
+void diagExit() {}
+void displayLayout(DisplayLayout) {}
+void displayPanelRecord(bool) {}
+bool displayPanelReplay() { return false; }
+void gpuMemReclaim() {}
+void diagNoteWork(float) {}
 
 // ---- paths
 static std::string sdRoot()
@@ -69,7 +160,7 @@ static std::string sdRoot()
 
 static std::string dataRoot()
 {
-	const char* e = getenv("MW3DS_DATA");
+	const char* e = getenv("VITAWIND_DATA");
 	return e ? e : "out/data";
 }
 
@@ -77,14 +168,23 @@ static std::string s_mapped;
 
 const char* nativePath(const char* path)
 {
-	static const char kSd[] = "sdmc:";
-	static const char kData[] = "sdmc:/3ds/mw3ds/data";
+	// (the game's folder on the Vita, ux0:data/vitawind, is NATIVE_SD's data/vitawind, where the test tools put their files)
+	static const char kUx0[] = "ux0:data";
+	static const char kData[] = "ux0:data/vitawind/data";
+	static const char kDataFiles[] = "ux0:data/vitawind/Data Files";       // (VITAWIND_DATA_FILES: a Morrowind install's)
+	const char* dataFiles = getenv("VITAWIND_DATA_FILES");
+	static const char kOmw[] = "ux0:data/openmw/saves";                    // (VITAWIND_OPENMW_SAVES: a folder of OpenMW's saves)
+	const char* omw = getenv("VITAWIND_OPENMW_SAVES");
 	if (strncmp(path, kData, sizeof(kData) - 1) == 0 && (path[sizeof(kData) - 1] == 0 || path[sizeof(kData) - 1] == '/'))
 		s_mapped = dataRoot() + (path + sizeof(kData) - 1);
-	else if (strncmp(path, kSd, sizeof(kSd) - 1) == 0)
-		s_mapped = sdRoot() + (path + sizeof(kSd) - 1);
-	else if (strncmp(path, "romfs:", 6) == 0)
-		s_mapped = sdRoot() + "/no-romfs" + (path + 6);
+	else if (omw && strncmp(path, kOmw, sizeof(kOmw) - 1) == 0)
+		s_mapped = std::string(omw) + (path + sizeof(kOmw) - 1);
+	else if (dataFiles && strncmp(path, kDataFiles, sizeof(kDataFiles) - 1) == 0)
+		s_mapped = std::string(dataFiles) + (path + sizeof(kDataFiles) - 1);
+	else if (strncmp(path, kUx0, sizeof(kUx0) - 1) == 0)
+		s_mapped = sdRoot() + "/data" + (path + sizeof(kUx0) - 1);
+	else if (strncmp(path, "app0:", 5) == 0)
+		s_mapped = sdRoot() + "/no-app0/" + (path + 5);
 	else
 		return path;
 	return s_mapped.c_str();
@@ -142,23 +242,25 @@ FILE* native_fmemopen(void* buf, size_t size, const char* mode)
 	return f;
 }
 
-ssize_t decode_utf8(uint32_t* out, const unsigned char* p)
-{
-	if (p[0] < 0x80) { *out = p[0]; return 1; }
-	if ((p[0] & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) { *out = ((p[0] & 0x1F) << 6) | (p[1] & 0x3F); return 2; }
-	if ((p[0] & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80)
-	{ *out = ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F); return 3; }
-	*out = p[0];
-	return 1;
-}
-
-// ---- linear heap: plain memory
+// ---- the GPU's pools: plain memory, the main pool counted against the Vita's 128 MB (a test squeezes it with
+// MEMHOLD); no CDRAM, so long-kept pictures stay where they are (texToVramLater below)
+static const size_t kGpuMainBytes = (size_t)128 << 20;
 static size_t s_linearUsed = 0;
 static std::map<void*, size_t> s_linearSizes;
+bool gpuMemInit() { return true; }
+bool gpuMemMapForGpu() { return true; }
+void gpuMemExit() {}
+unsigned long gpuMemTotal() { return kGpuMainBytes; }
+void gpuMemFlush(const void*, size_t) {}
+void* cdramAlloc(size_t, size_t) { return nullptr; }
+void cdramRelease(void*) {}
+unsigned long cdramAvail() { return 0; }
+unsigned long cdramTotal() { return 0; }
+bool inCdram(const void*) { return false; }
 #ifdef NATIVE_MEMCAP
 extern "C" void* nativeOutsideAlloc(size_t n);     // (the memory checker: not out of the capped C++ heap)
 #endif
-void* linearAlloc(size_t size)
+void* gpuMemAlloc(size_t size, size_t)
 {
 #ifdef NATIVE_MEMCAP
 	void* p = nativeOutsideAlloc(size);
@@ -172,7 +274,7 @@ void* linearAlloc(size_t size)
 	}
 	return p;
 }
-void linearFree(void* p)
+void gpuMemRelease(void* p)
 {
 	auto it = s_linearSizes.find(p);
 	if (it != s_linearSizes.end())
@@ -182,10 +284,9 @@ void linearFree(void* p)
 	}
 	free(p);
 }
-size_t linearSpaceFree()
+unsigned long gpuMemAvail()
 {
-	size_t total = __ctru_linear_heap_size;
-	return s_linearUsed < total ? total - s_linearUsed : 0;
+	return s_linearUsed < kGpuMainBytes ? kGpuMainBytes - s_linearUsed : 0;
 }
 
 // ---- log (the same lines and file the 3DS build writes, no network, no watchdog)
@@ -198,9 +299,9 @@ static void (*s_hook)(const char*) = nullptr;
 void logInit()
 {
 	sysMkdir(sdRoot().c_str());
-	sysMkdir((sdRoot() + "/3ds").c_str());
-	sysMkdir((sdRoot() + "/3ds/mw3ds").c_str());
-	s_log = ::fopen((sdRoot() + "/3ds/mw3ds/log.txt").c_str(), "w");
+	sysMkdir((sdRoot() + "/data").c_str());
+	sysMkdir((sdRoot() + "/data/vitawind").c_str());
+	s_log = ::fopen((sdRoot() + "/data/vitawind/log.txt").c_str(), "w");
 }
 void logSetHook(void (*hook)(const char*)) { s_hook = hook; }
 void logBuffered(bool) {}          // (native runs are tests: the flush below)
@@ -211,7 +312,7 @@ void logf(const char* fmt, ...)
 	va_start(args, fmt);
 	vsnprintf(line, sizeof(line), fmt, args);
 	va_end(args);
-	unsigned long long t = osGetTime() % 100000000ULL;
+	unsigned long long t = sysTimeMs() % 100000000ULL;
 	if (s_log)
 	{
 		fprintf(s_log, "[%8llu] %s\n", t, line);
@@ -227,6 +328,7 @@ void logf(const char* fmt, ...)
 		}
 	}
 }
+int logRecent(char (*)[kLogRecentLen], int) { return 0; }
 void monitorOnce(const char* key, const char* fmt, ...)
 {
 	static std::set<std::string> told;
@@ -257,37 +359,24 @@ void crashHandlerInstall(int) {}
 void linearLockInit() {}
 LinearGuard::LinearGuard() {}
 LinearGuard::~LinearGuard() {}
-void* lockedLinearAlloc(size_t size) { return linearAlloc(size); }
-void lockedLinearFree(void* p) { linearFree(p); }
+void* lockedLinearAlloc(size_t size) { return gpuMemAlloc(size); }
+void lockedLinearFree(void* p) { gpuMemRelease(p); }
 bool inVram(const void*) { return false; }
-void texToVramLater(C3D_Tex*) {}       // (no VRAM: the pictures stay where they are)
+void texToVramLater(C3D_Tex*) {}       // (no CDRAM: the pictures stay where they are)
 void texToVramNow() {}
 void deferredTexDelete(C3D_Tex* tex) { C3D_TexDelete(tex); }      // one thread: the GPU is done with it
-void linearRetire() {}
+void linearRetire(bool) {}
 bool linearReclaim() { return false; }
 
 // ---- nothing to update (drawing and screenshots: native_gpu.cpp)
 
-// ---- NATIVE_AUDIO=<wav>: a mixer for the ndsp stand-ins. Every frame (nativeAudioFrame, called by the GPU
-// stand-in's C3D_FrameEnd) mixes 1/30 s of every playing channel into a 16-bit stereo WAV at 32768 Hz, so the
-// sound stays in step with the fixed 1/30 s game frames. Off, a queued buffer is finished at once.
+// ---- NATIVE_AUDIO=<wav>: the game's own mixer (mwsound/mixer.cpp) runs once a frame (nativeAudioFrame, called by the
+// GPU stand-in's C3D_FrameEnd), 1/30 s of every playing channel into a 16-bit stereo WAV at 32768 Hz, so the sound stays
+// in step with the fixed 1/30 s game frames. Off, a buffer is finished the moment it is queued (mixerSetInstant: no
+// real-time playback in the tests). NATIVE_NO_DSP=1: no sound output, to see the no-sound screen
 namespace
 {
-const int kDspChannels = 24, kDspQueue = 8, kDspOutRate = 32768, kDspFrameSamples = kDspOutRate / 30;
-struct DspChannel
-{
-	float rate = 32728.0f, mixL = 1.0f, mixR = 1.0f;
-	ndspWaveBuf* queue[kDspQueue];
-	int count = 0;
-	double pos = 0;
-	// DSP-ADPCM: the frames are decoded as play reaches them, the last few kept
-	int format = NDSP_FORMAT_MONO_PCM16;
-	s16 coefs[16] = {};
-	int h1 = 0, h2 = 0;
-	u32 decoded = 0;               // samples of the playing buffer decoded so far
-	s16 recent[4] = {};
-};
-DspChannel s_dsp[kDspChannels];
+const int kDspOutRate = 32768, kDspFrameSamples = kDspOutRate / 30;
 FILE* s_wav = nullptr;
 bool s_wavTried = false;
 u32 s_wavBytes = 0;
@@ -312,137 +401,20 @@ bool wavOn()
 }
 }
 
-void nativeDspReset(int ch)
+bool audioOutStart()
 {
-	if (ch < 0 || ch >= kDspChannels)
-		return;
-	for (int i = 0; i < s_dsp[ch].count; i++)
-		s_dsp[ch].queue[i]->status = NDSP_WBUF_DONE;
-	s_dsp[ch] = DspChannel();
-}
-void nativeDspFormat(int ch, int format)
-{
-	if (ch >= 0 && ch < kDspChannels)
-		s_dsp[ch].format = format;
-}
-void nativeDspCoefs(int ch, const u16* coefs)
-{
-	if (ch >= 0 && ch < kDspChannels)
-		memcpy(s_dsp[ch].coefs, coefs, sizeof(s_dsp[ch].coefs));
-}
-void nativeDspRate(int ch, float rate)
-{
-	if (ch >= 0 && ch < kDspChannels)
-		s_dsp[ch].rate = rate;
-}
-void nativeDspMix(int ch, const float* mix)
-{
-	if (ch >= 0 && ch < kDspChannels)
-	{
-		s_dsp[ch].mixL = mix[0];
-		s_dsp[ch].mixR = mix[1];
-	}
-}
-bool nativeDspAdd(int ch, ndspWaveBuf* b)
-{
-	if (!wavOn() || ch < 0 || ch >= kDspChannels || s_dsp[ch].count >= kDspQueue)
-		return false;
-	b->status = s_dsp[ch].count == 0 ? NDSP_WBUF_PLAYING : NDSP_WBUF_QUEUED;
-	s_dsp[ch].queue[s_dsp[ch].count++] = b;
-	return true;
-}
-u32 nativeDspPos(int ch)
-{
-	return ch >= 0 && ch < kDspChannels && s_dsp[ch].count ? (u32)s_dsp[ch].pos : 0;
+	mixerSetInstant(!wavOn());
+	return !getenv("NATIVE_NO_DSP");
 }
 
-namespace
-{
-// A buffer starting (or looping): the DSP-ADPCM decoder takes the buffer's start state, or carries on without one
-void adpcmStart(DspChannel& c, const ndspWaveBuf* b)
-{
-	c.decoded = 0;
-	if (b->adpcm_data)
-	{
-		c.h1 = b->adpcm_data->history0;
-		c.h2 = b->adpcm_data->history1;
-	}
-}
-
-// Sample p of the playing buffer (decoded up to p: play only moves forward)
-s16 adpcmAt(DspChannel& c, const ndspWaveBuf* b, u32 p)
-{
-	const u8* d = (const u8*)b->data_vaddr;
-	while (c.decoded <= p && c.decoded < b->nsamples)
-	{
-		u32 k = c.decoded, frame = k / 14, at = k % 14;
-		u8 head = d[frame * 8], byte = d[frame * 8 + 1 + at / 2];
-		int r = at % 2 ? byte & 15 : byte >> 4;
-		r = r >= 8 ? r - 16 : r;
-		int pi = (head >> 4) & 7;
-		int v = (((r * (1 << (head & 15))) * 2048) + 1024 + c.coefs[pi * 2] * c.h1 + c.coefs[pi * 2 + 1] * c.h2) >> 11;
-		v = v < -32768 ? -32768 : v > 32767 ? 32767 : v;
-		c.h2 = c.h1;
-		c.h1 = v;
-		c.recent[k & 3] = (s16)v;
-		c.decoded++;
-	}
-	return c.recent[(p < c.decoded ? p : c.decoded - 1) & 3];
-}
-}
+void audioOutStop() {}
 
 void nativeAudioFrame()
 {
 	if (!wavOn())
 		return;
 	static s16 out[kDspFrameSamples * 2];
-	static float acc[kDspFrameSamples * 2];
-	memset(acc, 0, sizeof(acc));
-	for (auto& c : s_dsp)
-	{
-		double step = c.rate / kDspOutRate;
-		for (int i = 0; i < kDspFrameSamples && c.count; i++)
-		{
-			ndspWaveBuf* b = c.queue[0];
-			u32 n = b->nsamples, p = (u32)c.pos;
-			float f = (float)(c.pos - p);
-			float s0, s1;
-			if (c.format == NDSP_FORMAT_ADPCM)
-			{
-				if (c.decoded == 0)
-					adpcmStart(c, b);
-				s1 = adpcmAt(c, b, p + 1 < n ? p + 1 : p);
-				s0 = adpcmAt(c, b, p);
-				if (p + 1 >= n)
-					s1 = s0;
-			}
-			else
-			{
-				const s16* d = (const s16*)b->data_vaddr;
-				s0 = d[p], s1 = p + 1 < n ? d[p + 1] : s0;
-			}
-			float v = s0 + (s1 - s0) * f;
-			acc[i * 2] += v * c.mixL;
-			acc[i * 2 + 1] += v * c.mixR;
-			c.pos += step;
-			if (c.pos >= n)
-			{
-				c.decoded = 0;
-				if (b->looping)
-					c.pos -= n;
-				else
-				{
-					b->status = NDSP_WBUF_DONE;
-					memmove(c.queue, c.queue + 1, sizeof(c.queue[0]) * (--c.count));
-					c.pos = 0;
-					if (c.count)
-						c.queue[0]->status = NDSP_WBUF_PLAYING;
-				}
-			}
-		}
-	}
-	for (int i = 0; i < kDspFrameSamples * 2; i++)
-		out[i] = (s16)(acc[i] > 32767.0f ? 32767 : acc[i] < -32768.0f ? -32768 : acc[i]);
+	mixerRender(out, kDspFrameSamples, kDspOutRate);
 	fwrite(out, sizeof(out), 1, s_wav);
 	s_wavBytes += sizeof(out);
 }

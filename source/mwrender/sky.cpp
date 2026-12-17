@@ -1,5 +1,6 @@
 // The sky: sun, moons, stars, clouds, and the rain, snow and ash falling
 #include <algorithm>
+#include "platform/gpumem.hpp"
 #include <array>
 #include <functional>
 #include <sys/stat.h>
@@ -25,6 +26,63 @@ C3D_Tex* Session::skyTex(const std::string& name)
 	if (it != skyTextures.end())
 		return it->second;
 	return skyTextures[name] = w.textures.acquire(w.dataDir, name);
+}
+
+// The clouds of the weather the sky changes to: a 100 ms read on the Vita as a region was entered
+struct SkyJob
+{
+	World* w;
+	std::string name;
+	C3D_Tex* tex = nullptr;
+	SysThread* thread = nullptr;
+	volatile bool done = false;
+};
+static SkyJob* s_skyJob = nullptr;
+
+static void skyTake(std::unordered_map<std::string, C3D_Tex*>& textures)
+{
+	if (!s_skyJob)
+		return;
+	sysThreadJoin(s_skyJob->thread, -1);
+	sysThreadFree(s_skyJob->thread);
+	textures[s_skyJob->name] = s_skyJob->tex;
+	delete s_skyJob;
+	s_skyJob = nullptr;
+}
+
+void Session::skyTexStop()
+{
+	skyTake(skyTextures);
+	g_cloudTex[0] = g_cloudTex[1] = nullptr;       // (the next world's are its own)
+}
+
+C3D_Tex* Session::skyTexSoon(const std::string& name, C3D_Tex* meanwhile, bool now)
+{
+	if (s_skyJob && s_skyJob->done)
+		skyTake(skyTextures);
+	if (name.empty() || skyTextures.count(name))
+		return skyTex(name);
+	if (now && !s_skyJob)
+		return skyTex(name);
+	if (!s_skyJob)
+	{
+		s_skyJob = new SkyJob();
+		s_skyJob->w = &w;
+		s_skyJob->name = name;
+		s_skyJob->thread = sysThreadCreate([](void* arg) {
+			SkyJob* j = (SkyJob*)arg;
+			j->tex = j->w->textures.acquire(j->w->dataDir, j->name);
+			__sync_synchronize();
+			j->done = true;
+		}, s_skyJob, 64 * 1024, 1, CORE_STREAM, "mw-sky");
+		if (!s_skyJob->thread)
+		{
+			delete s_skyJob;
+			s_skyJob = nullptr;
+			return skyTex(name);
+		}
+	}
+	return meanwhile;
 }
 
 // Where the sun and the moons are (OpenMW's reading of Morrowind's sky): the sun rises in the east at
@@ -199,8 +257,9 @@ void Session::updateSky()
 	g_starTexture = skyTex(sky.stars);
 	// the clouds: the weather's own picture, and the next weather's while it changes
 	int n = (int)w.game.weatherTypes.size();
-	g_cloudTex[0] = n ? skyTex(w.game.weatherTypes[std::min(w.weatherNow, n - 1)].clouds) : nullptr;
-	g_cloudTex[1] = n && w.weatherNext != w.weatherNow ? skyTex(w.game.weatherTypes[std::min(w.weatherNext, n - 1)].clouds) : nullptr;
+	g_cloudTex[0] = n ? skyTexSoon(w.game.weatherTypes[std::min(w.weatherNow, n - 1)].clouds, g_cloudTex[0], !g_cloudTex[0]) : nullptr;
+	g_cloudTex[1] = n && w.weatherNext != w.weatherNow
+		? skyTexSoon(w.game.weatherTypes[std::min(w.weatherNext, n - 1)].clouds, nullptr, false) : nullptr;
 	g_cloudBlend = g_cloudTex[1] ? w.weatherBlend : 0.0f;
 	for (C3D_Tex* t : g_cloudTex)
 		if (t)
@@ -400,7 +459,7 @@ void Session::drawPrecipitation(const float eye[3], bool secondEye)
 					for (int k = 0; k < 6; k++)
 						s_precipIndices[q * 6 + k] = (u16)(q * 4 + idx[k]);
 				}
-				GSPGPU_FlushDataCache(s_precipIndices, kPrecipQuads * 6 * 2);
+				gpuMemFlush(s_precipIndices, kPrecipQuads * 6 * 2);
 			}
 			logf("weather: rain %d, flake %d, ash %d, blight %d, rain sheet %d, splash %d, snow %d, blizzard %d textures",
 				s_precipTexOk[0], s_precipTexOk[1], s_precipTexOk[2], s_precipTexOk[3], s_precipTexOk[4], s_precipTexOk[5],
@@ -442,12 +501,12 @@ void Session::drawPrecipitation(const float eye[3], bool secondEye)
 		// The far rain's rings, drawn first (they're behind the streaks), the farther first: bands round the horizon,
 		// faded out at both ends (no edge against the sky or the ground below a hill)
 		s_precipClock = fmodf(s_precipClock + dt, 600.0f);
-		// The farther band goes while frames run under 30 a second (33.4 ms apart, the time between frames as the
-		// frame pacing smooths it: Session::adaptView) and comes back once they run past 33 (30 ms); the band 450 out
-		// and the streaks stay. It goes a little before the fog closes in (34.5 ms)
-		if (frameCost > 33.4f)
+		// The farther band goes while frames run under 52 a second (19 ms apart, the time between frames as the frame
+		// pacing smooths it: Session::adaptView) and comes back once they hold 58 (17.2 ms); the band 450 out and the
+		// streaks stay. (It was 33.4 and 30 ms, for a 3DS's 30 frames a second: at a Vita's 40 in the rain it stayed)
+		if (frameCost > 19.0f)
 			farRainOff = true;
-		else if (frameCost < 30.0f)
+		else if (frameCost < 17.2f)
 			farRainOff = false;
 		if (rain >= 0.02f && g_profile.rainExtras && s_precipTexOk[PTEX_SHEET])
 			for (int r = 0; r < kRings; r++)
@@ -644,7 +703,7 @@ void Session::drawPrecipitation(const float eye[3], bool secondEye)
 			if (n)
 				s_precipDraws[s_precipDrawCount++] = { first, n, PTEX_SPLASH, false };
 		}
-		GSPGPU_FlushDataCache(s_precipVerts, quads * 96);
+		gpuMemFlush(s_precipVerts, quads * 96);
 	}
 	// Snow is lit as snow.nif's material has it (emissive 0.3, the weather's ambient and its sun), not by the baked light's
 	// day tint the rest takes: under that the white flakes came out grey specks against a grey sky
@@ -693,7 +752,7 @@ void drawSkyBodies(const C3D_Mtx& view, bool secondEye, bool afterClouds)
 		if (quad)
 		{
 			memcpy(quad, q, sizeof(q));
-			GSPGPU_FlushDataCache(quad, sizeof(q));
+			gpuMemFlush(quad, sizeof(q));
 		}
 		// star dome: elevation rings 5..90 degrees, 12 around; the texture repeats 4 times around
 		const int seg = 12, rings = 5;
@@ -725,10 +784,10 @@ void drawSkyBodies(const C3D_Mtx& view, bool secondEye, bool afterClouds)
 		if (domeIdx)
 		{
 			memcpy(domeIdx, idx.data(), idx.size() * 2);
-			GSPGPU_FlushDataCache(domeIdx, idx.size() * 2);
+			gpuMemFlush(domeIdx, idx.size() * 2);
 		}
 		if (dome)
-			GSPGPU_FlushDataCache(dome, domeVerts * 24);
+			gpuMemFlush(dome, domeVerts * 24);
 	}
 	if (!ring || !quad)
 		return;
@@ -743,7 +802,7 @@ void drawSkyBodies(const C3D_Mtx& view, bool secondEye, bool afterClouds)
 		u8 a = (u8)(fminf(1.0f, g_starAlpha) * 255.0f);
 		for (int i = 0; i < domeVerts; i++)
 			dome[i * 24 + 23] = a;
-		GSPGPU_FlushDataCache(dome, domeVerts * 24);
+		gpuMemFlush(dome, domeVerts * 24);
 		CellBatch b = {};
 		b.tex = 0;
 		b.flags = BATCH_BLEND | BATCH_ADDITIVE | BATCH_TWO_SIDED;
@@ -780,7 +839,7 @@ void drawSkyBodies(const C3D_Mtx& view, bool secondEye, bool afterClouds)
 			p[4] = uv[i][1];
 			memcpy(v + i * 24 + 20, &sb.rgba, 4);
 		}
-		GSPGPU_FlushDataCache(v, 4 * 24);
+		gpuMemFlush(v, 4 * 24);
 		CellBatch b = {};
 		b.tex = 0;
 		b.flags = BATCH_BLEND | BATCH_TWO_SIDED | BATCH_CLAMP | (sb.additive ? BATCH_ADDITIVE : 0);

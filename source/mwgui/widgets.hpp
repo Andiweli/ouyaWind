@@ -1,6 +1,6 @@
 #pragma once
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <citro2d.h>
 #include <string>
 #include <vector>
@@ -41,6 +41,9 @@ void uiBeginFrame(const UiInput& in);     // clears the per-frame text buffer
 const std::vector<std::string>& uiLastButtons();    // the labels of the buttons the last whole frame drew
 const UiInput& uiIn();
 u32 uiRepeated();                         // the directions in uiIn().down this frame that are a held key's repeat
+// For something drawn over a menu: the menu hears nothing (uiBlock, the input kept aside first), then what lies over it does
+void uiBlock();
+void uiRestore(const UiInput& in);
 void uiConsume(u32 keys);                 // keys handled by gameplay are hidden from widgets this frame
 
 // The HUD's picture stays on the bottom screen's target between frames (Session::drawHudKept). Whatever else draws
@@ -82,6 +85,7 @@ void uiPanel(float x, float y, float w, float h);
 void uiFrame(float x, float y, float w, float h, const char* style = "menu_thin_border", u32 fallback = 0);
 bool uiHasPiece(const char* name);
 void uiPiece(const char* name, float x, float y, float w, float h);   // stretched to w x h
+void uiPiecePart(const char* name, float x, float y, float w, float h, float part);   // ... its top left part alone
 // Centred on (cx, cy), turned clockwise by angle (radians); false when the theme lacks the piece
 bool uiPieceRotated(const char* name, float cx, float cy, float w, float h, float angle);
 void uiCaption(const std::string& title, const std::string& note = "");   // window title bar across the top

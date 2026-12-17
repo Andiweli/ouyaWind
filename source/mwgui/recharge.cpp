@@ -1,5 +1,7 @@
 // The recharge screen (a filled soul gem into an enchanted item)
 #include <cmath>
+#include "mwgui/brand.hpp"
+#include "platform/pad.hpp"
 #include <functional>
 
 #include "mwgui/windowmanagerimp.hpp"
@@ -24,6 +26,26 @@ void Session::drawRecharge()
 				rows.push_back((o ? o->name.str() : w.inventory[i].id) + "   " + std::to_string((int)w.chargeOf(w.inventory[i]))
 					+ "/" + std::to_string(en->charge));
 			}
+	if (wideScreen())
+	{
+		std::vector<Brand::Row> wide;
+		for (int i : items)
+		{
+			const Object* o = w.game.object(w.inventory[i].id);
+			wide.push_back({ o ? o->name.str() : w.inventory[i].id, std::to_string((int)w.chargeOf(w.inventory[i])) + " / "
+				+ std::to_string(w.enchantmentOf(w.inventory[i])->charge), o ? o->iconIx : -1 });
+		}
+		const int on = list2.selected < (int)items.size() ? list2.selected : -1;
+		const Object* oo = on >= 0 ? w.game.object(w.inventory[items[on]].id) : nullptr;
+		if (oo)
+			itemTip(oo, &w.inventory[items[on]]);
+		const int did = wideService(w.game.gmst("srechargeenchantment", "Recharge Enchanted Item"), "", wide, "Recharge", "Nothing needs recharging", oo ? oo->iconIx : -1);
+		if (did == 0 && gem >= 0)
+			rechargeItem(items[list2.selected], gem);
+		if (did >= 0 || gem < 0)
+			screen = SCR_INVENTORY;
+		return;
+	}
 	if (rows.empty())
 		uiTextCentered(160, 100, 0.45f, col::textDim, "Nothing needs recharging");
 	int pick = uiList(list2, 4, 24, 312, 176, rows, 0.45f, true);

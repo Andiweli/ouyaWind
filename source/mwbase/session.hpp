@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mwgui/brand.hpp"
 #include "mwbase/sessiontypes.hpp"
 #include "mwgui/windowmanagerstate.hpp"
 #include "mwmechanics/mechanicsstate.hpp"
@@ -74,6 +75,10 @@ struct Session : ScriptHost, WindowManagerState, MechanicsState, RenderState, So
 	bool start(const char* dataDir, const std::string& startCell = "", const char* savePath = nullptr);
 	bool save();
 	void autosave();                  // the door's: handed to the save writer thread, play goes on
+	// The game just loaded came from OpenMW's save: the autosave there was goes among the saves, and this game's takes its
+	// place, so that Continue and the death screen come back to this one
+	void adoptOpenmw();
+	bool fromOpenmw = false;
 	void pollSaveWriter();            // finished background saves: their meta line and notice (each frame)
 	void shutdown();                  // frees the cell and stops its sounds (before deleting the session)
 	const char* savePath = nullptr;
@@ -90,6 +95,9 @@ struct Session : ScriptHost, WindowManagerState, MechanicsState, RenderState, So
 	void npcSummonsUpdate();                             // they go when their time is up or the caster dies
 	float vfxTrimTimer = 0.0f;
 	void updateCreatureFx(float dt);
+	void updateTorchFx(float dt);
+	void shedTorch(int key, Actor& a, const std::vector<C3D_Tex*>& textures, float dt);
+	void drawTorchFx(int key);
 	void updateWorldFx();                          // placed objects with a world visual (game firstPerson.worldFx) in range
 	void updateAbilityVfx();                       // actors' abilities' continuous effects: their hit visual over and over
 	void updateAnimationSounds();                  // actors' animations' "Sound:" keys as they pass them
@@ -115,6 +123,9 @@ struct Session : ScriptHost, WindowManagerState, MechanicsState, RenderState, So
 	std::string boltPiece(const SpellDef& sp, int* effect = nullptr);   // what a bolt of it flies as ("" none: a glow), for which effect
 	C3D_Tex* fxTexture(const ActorMesh& m, C3D_Tex* own, int effect);  // a visual's mesh texture: an fx shape the effect's own
 	C3D_Tex* skyTex(const std::string& name);      // acquired once, kept
+	// The same read on a thread: meanwhile until it is in (nullptr there and no picture yet: read now)
+	C3D_Tex* skyTexSoon(const std::string& name, C3D_Tex* meanwhile, bool now);
+	void skyTexStop();                             // before the world goes: the thread has ended
 	void startRest(int hours);
 	void drawPrecipitation(const float eye[3], bool secondEye);   // after the world, in each eye
 
@@ -223,7 +234,7 @@ struct Session : ScriptHost, WindowManagerState, MechanicsState, RenderState, So
 	void viewModelUpdate(const PlayerInput& in, float dt);
 	// What the first press of X reads from the card, read now instead (behind a loading screen, on equipping): the
 	// weapon's and shield's first-person pieces and the weapon's "up" sound (mwmechanics/combat.cpp)
-	void warmWeapon();
+	void warmWeapon(bool now = true);             // now: behind a loading screen; else on a thread
 	// Character creation's face preview, read behind the loading screen of the boat's door (the race menu comes on the
 	// dock), let go of with the menu (mwmechanics/character.cpp)
 	void preloadRacePreview();
@@ -247,6 +258,7 @@ struct Session : ScriptHost, WindowManagerState, MechanicsState, RenderState, So
 	void playerMove(const PlayerInput& in, float dt, u64& t);
 	void aimAndActivate(const PlayerInput& in, bool menu);
 	void updateMouths(float dt);
+	void settleVoices();
 	void updateFootsteps(const PlayerInput& in, bool menu, float dt);
 	void updateRegionSounds(float dt);
 	void burnHeldLight(float dt);
@@ -254,6 +266,72 @@ struct Session : ScriptHost, WindowManagerState, MechanicsState, RenderState, So
 	void ageVfx(float dt);
 	void updateFadeAndNotes(float dt);
 	void drawTop();
+	void drawPlayHud();               // the Vita's HUD, on its whole display (mwgui/playhud.cpp)
+	// ---- the Vita's menus, on its whole display (mwgui/menus.cpp, systemmenus.cpp)
+	bool wideScreen() const;          // the open screen is one of these
+	void drawWide();
+	void drawWideTabs();
+	void wideInventory(const UiInput& kept);
+	void wideMagic(const UiInput& kept);
+	void wideMap(const UiInput& kept);
+	void wideStats(bool review = false);
+	void wideJournal();
+	void drawWideGameMenu();
+	void drawWideOptions();
+	void drawWideMessage();
+	void drawWideContainer();
+	int wideService(const std::string& title, const std::string& note, const std::vector<Brand::Row>& rows, const std::string& verb,
+		const std::string& empty, int icon);
+	int wideCount(const std::string& title, const std::string& verb, int& n, int lo, int hi, const std::string& note);
+	int wideChoices(const std::string& title, const std::string& text, const std::vector<std::string>& answers);
+	void drawWideBarter();
+	bool barterOffering = false;      // the offer is being put to the merchant
+	void drawWideRest();
+	void restPass(bool stop);
+	int restHoursToHeal();
+	void drawWideSaves();
+	void deleteSave(int at);
+	bool makeSave();
+	void drawWideAlchemy();
+	void drawWideRace();              // (creation.cpp)
+	void drawWideBirth();
+	void wideClassCard(const ClassDef& c, float x, float y, float w, float h);      // (class.cpp)
+	void drawWideClassCreate();
+	void classFieldSet(int field, int chosen);
+	void classFieldOpen(int field);
+	void classAccept();
+	// spellmaking and enchanting: what the D-pad is in (0 the effects known, 1 those put together, 2 the selected one's
+	// numbers, 3 enchanting's item, soul and cast), and the line or slot there
+	int makePane = 0, makeLine = 0, makeSlot = 0;
+	UiList makeList;
+	void wideEffects(const std::vector<SpellEffect>& known, size_t most, int ranges, float top, bool constant, bool keys, bool* above);
+	void drawWideSpellmaking(const std::vector<SpellEffect>& known);
+	void drawWideEnchanting(const std::vector<int>& items, const std::vector<int>& gems);
+	void drawWideLevelUp(size_t need);
+	int levelToggle = -1;
+	bool containerPick(int i);        // one thing taken; false: caught at it
+	float* companionProfitOf(int ref);
+	UiGrid containerGrid[2];          // where each side's grid was left
+	void drawWideButtons(const UiInput& kept);
+	// the buttons' page: the column, the first row shown, the button and column being changed (button x 2 + column)
+	int bindingColumn = 0, bindingTop = 0, bindingPick = -1, bindingOpened = -1;
+	UiList bindingList;
+	void drawTipCard(float x, float y, float w, float h, int icon);
+	int wideConfirm(const std::string& question, const std::string& yes, const std::string& no);
+	std::string inventoryFirst(int sel);
+	void inventoryAct(const std::string& what, int sel);
+	bool menuAbove = false;           // the D-pad is on the filters over a menu's list
+	// the quick wheel: open in play, the place pointed at, one touched, its button still down after that; and the thing being
+	// put on it from a menu
+	bool wheelOpen = false, wheelWaits = false;
+	int wheelSel = -1, wheelTouched = -1;
+	std::string wheelAssign, wheelAssignName;
+	bool updateWheel(const PlayerInput& in, bool menu);
+	void drawPlayWheel();
+	int drawWheel(int at, const std::string& title);
+	std::string wheelName(int k, int* icon);
+	void wheelStartAssign(const std::string& entry, const std::string& name);
+	void assignWheel();
 	void drawHurtFlash();
 	void drawWerewolfView();
 	const char* hudHandArt();             // the HUD art the weapon box shows with nothing held ("werewolf_hand"), or null
@@ -291,7 +369,7 @@ struct Session : ScriptHost, WindowManagerState, MechanicsState, RenderState, So
 	bool isWeaponDrawn(int ref) override;
 	bool isSpellReadied(int ref) override;
 	void explodeSpell(int ref, const std::string& spell) override;
-	bool moviePlaying() const { return movieFile != nullptr; }
+	bool moviePlaying() const { return movieFile != nullptr || movieSystem; }
 	void movieUpdate(float dt);                   // next frame when it's time; the end
 	void movieDraw();                             // on the top screen (main.cpp)
 	void stopMovie();
@@ -529,6 +607,7 @@ struct Session : ScriptHost, WindowManagerState, MechanicsState, RenderState, So
 	void openBarter(int ref);
 	int barterBalance();                          // the deal's worth to the player: what the merchant pays, less what they do
 	int barterHaggled(int price0);                // that balance with the player's haggle on it
+	int blindWas = 0;                              // ... as last told (Session::update)
 	int blindView();                              // how much of the view Blind takes, 0 to 100
 	bool barterOffer();                           // the deal's Offer: settled at the haggled balance, or refused
 	bool barterTrade(bool sell, int index, int price, int from = -1, int count = 1, bool thanks = true);   // count items bought (from's
@@ -578,7 +657,7 @@ struct Session : ScriptHost, WindowManagerState, MechanicsState, RenderState, So
 	void testPlace(const std::string& id, float dist);
 	void testPlaceAt(const std::string& id, const float at[3], float yaw);
 	void testHit(const std::string& id);
-	void testGoto(const std::string& cell);
+	void testGoto(const std::string& cell, bool safe = false);
 	int testFindRef(const std::string& id);         // as written, else with '_' read as spaces (the one PLACE moved, even dead)
 	int travelPrice(int ref, const TravelDest& d);
 	void openTravel();                              // the dialogue's Travel button (barterRef = the speaker)

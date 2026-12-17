@@ -2,7 +2,7 @@
 #include "mwworld/worldimp.hpp"
 #include "components/files/datapath.hpp"
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -10,7 +10,6 @@
 #include <cstring>
 
 #include "extern/cjson/cJSON.h"
-extern "C" u32 __ctru_heap_size;
 #include <malloc.h>
 #include "components/debug/debuglog.hpp"
 #include "components/files/zfile.hpp"

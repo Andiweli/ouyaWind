@@ -1,6 +1,6 @@
 #include "components/misc/atom.hpp"
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <cstdlib>
 #include <string_view>
 #include <unordered_set>
@@ -13,7 +13,7 @@ namespace
 // the fewer and larger they are, the fewer cuts they leave in the Old 3DS heap's free space
 const size_t kBlock = 256 * 1024;
 
-LightLock s_lock = 1;             // unlocked (LightLock_Init sets 1)
+SysLock s_lock = {};             // (zeroed: ready and unlocked)
 std::unordered_set<std::string_view>* s_set = nullptr;
 char* s_block = nullptr;
 size_t s_left = 0, s_bytes = 0;
@@ -50,7 +50,7 @@ const char* Atom::intern(const char* s, size_t n)
 {
 	if (n == 0)
 		return "";
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	if (!s_set)
 		s_set = new std::unordered_set<std::string_view>(1 << 15);
 	auto it = s_set->find(std::string_view(s, n));
@@ -63,7 +63,7 @@ const char* Atom::intern(const char* s, size_t n)
 		if (*p)
 			s_set->insert(std::string_view(p, n));
 	}
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 	return p;
 }
 
@@ -71,7 +71,7 @@ const char* Atom::existing(const char* s, size_t n)
 {
 	if (n == 0)
 		return "";
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	const char* p = nullptr;
 	if (s_set)
 	{
@@ -79,7 +79,7 @@ const char* Atom::existing(const char* s, size_t n)
 		if (it != s_set->end())
 			p = it->data();
 	}
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 	return p;
 }
 
@@ -87,9 +87,9 @@ Atom Atom::stored(const std::string& s)
 {
 	if (s.empty())
 		return Atom();
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	const char* p = copyIn(s.data(), s.size());
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 	return Atom(p, 0);
 }
 
@@ -102,7 +102,7 @@ void Atom::prefill()
 {
 	// Called at quiet moments (the eviction timer): the next block is taken while the heap is tidy,
 	// not in the middle of a cell parse where it would land between transients and pin the hole
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	if (s_left < 8 * 1024)
 	{
 		char* block = (char*)malloc(kBlock);
@@ -112,5 +112,5 @@ void Atom::prefill()
 			s_left = kBlock;
 		}
 	}
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 }

@@ -18,6 +18,7 @@ struct WindowManagerState
 	int wantText = TEXT_NONE;         // the same, for the name of the spell / item being made, the journal's search or the class being made
 	int travelCell = -1;              // door to another cell: main loop shows a loading screen, then finishTravel()
 	float travelPos[3] = {}, travelYaw = 0.0f;
+	bool travelSafe = false;      // ... but never inside something or over nothing (coc, coe)
 	bool travelToSpawn = false;   // test GOTO into an exterior cell: land at the cell's own spawn spot
 	int enemyRef = -1;                // last NPC hit: its health bar shows on the top screen
 	int viewMode = VIEW_AUTO;         // Options > Video > View distance: the console's shortest, middle or longest, or auto (view=)
@@ -57,7 +58,9 @@ struct WindowManagerState
 	bool fogTexReady = false;
 	// The 2x-detail map's tiles: read only while the map screen shows the zoomed-in view (up to 2 stay
 	// when out of view, 4 at most, 512 KB each), freed when it closes
-	struct MapTileTex { C3D_Tex tex; bool loaded = false, failed = false; };
+	// (thread: it is being read; path, ok and done are that thread's)
+	struct MapTileTex { C3D_Tex tex; bool loaded = false, failed = false; SysThread* thread = nullptr; std::string path;
+		bool ok = false; volatile bool done = false; };
 	MapTileTex mapTiles[4];
 	// Local map: the interior rendered from above on arrival (renderer texture), again when the player
 	// changes floor; outdoors (localMapCell -2) the cells round the player, while the map screen shows it
@@ -80,7 +83,8 @@ struct WindowManagerState
 	// The entries a page at a time (a long journal was slow to lay out and draw whole), narrowed to one questline
 	int journalCat = 0;               // 0 every quest, else 1 + kQuestLines' index (mwgui/statswindow.cpp)
 	int journalPage = 0;
-	bool journalPicking = false;      // the questline list is open over the page
+	bool journalPicking = false;      // the questline list is open over the page (on the Vita: the D-pad is in the page)
+	bool journalTopicWanted = false;  // a link was followed: the list of topics goes to journalTopic
 	UiList journalCatList;
 	std::vector<int> journalShown;    // w.journal's entries in the questline and the search, newest first
 	std::vector<int> journalCatCount; // entries per questline (0: all)
@@ -125,7 +129,7 @@ struct WindowManagerState
 	// dialogue layout
 	std::vector<Word> words;
 	std::vector<std::string> linkTopics;
-	float wordsHeight = 0.0f, dlgScroll = 0.0f;
+	float wordsHeight = 0.0f, dlgScroll = 0.0f, dlgTextScale = 0.5f;
 	int wordsRevision = -1;
 	int restInterruptAt = -1;                    // sleeping outdoors: the hour (restDone) a creature comes
 	std::string restInterruptList;
@@ -180,6 +184,7 @@ struct WindowManagerState
 		bool attributes = false;          // VITALS: and the eight attributes under them (the player's)
 	} topModal;
 	FILE* movieFile = nullptr;
+	bool movieSystem = false;         // the console's own player has it (platform/movieplayer.hpp)
 	u32 movieFrames = 0, movieFps100 = 1000, movieW = 0, movieH = 0;
 	int movieFrame = -1;
 	float movieTime = 0.0f;

@@ -164,7 +164,7 @@ float GameData::gmstf(const char* name, float fallback) const
 {
 	struct Slot { const char* ptr; const GameData* data; u32 gen; bool found; float value; char text[40]; };
 	static Slot s_slots[256];
-	bool cache = !threadGetCurrent() && strlen(name) < sizeof(s_slots[0].text);
+	bool cache = sysIsMainThread() && strlen(name) < sizeof(s_slots[0].text);
 	Slot* slot = nullptr;
 	if (cache)
 	{

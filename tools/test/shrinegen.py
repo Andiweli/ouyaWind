@@ -105,7 +105,7 @@ def case(script, obj, cell, faction, b, label, casts, taken, spells, atronach=Fa
     elif restores(casts, spells):
         # (a restoration: Strength damaged first, by a spell cast on self)
         lines += ["0.3 0 0 0 0 SETSKILL:destruction:100", "0.3 0 0 0 0 ADDEFFECT:22:20:20:1:0:strength",
-                  "0.3 0 0 0 0 MAKESPELL:hurtstr", "1 0 0 0 0 CAST:mw3ds_test_hurtstr", "3 0 0 0",
+                  "0.3 0 0 0 0 MAKESPELL:hurtstr", "1 0 0 0 0 CAST:vwind_test_hurtstr", "3 0 0 0",
                   "0.3 0 0 0 0 EXPECT:attrdamage:strength:ge:19"]
         checks += ["EXPECT:attrdamage:strength:lt:1"]
         if faction == "Imperial Cult":

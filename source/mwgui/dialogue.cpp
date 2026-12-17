@@ -1,10 +1,13 @@
 // Talking and the services NPCs offer: dialogue, barter, spells, training, travel, arrest
 #include <cmath>
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 #include "components/debug/debuglog.hpp"
 #include "mwgui/windowmanagerimp.hpp"
 #include "mwbase/session.hpp"
+#include "mwgui/brand.hpp"
+#include <algorithm>
 
 void Session::layoutDialogue(float width)
 {
@@ -16,7 +19,7 @@ void Session::layoutDialogue(float width)
 		linkNames.push_back(lower(w.game.topicKeyword(t)));
 		linkIds.push_back(lower(t));
 	}
-	float lh = uiLineHeight(0.5f), space = uiTextWidth(" ", 0.5f);
+	float lh = uiLineHeight(dlgTextScale), space = uiTextWidth(" ", dlgTextScale);
 	float y = 0.0f, lastEntryY = 0.0f;
 
 	auto addText = [&](const std::string& raw, u32 color, int forcedAction) {
@@ -47,7 +50,7 @@ void Session::layoutDialogue(float width)
 			while (e < text.size() && text[e] != ' ' && text[e] != '\n')
 				e++;
 			std::string word = text.substr(i, e - i);
-			float ww = uiTextWidth(word, 0.5f);
+			float ww = uiTextWidth(word, dlgTextScale);
 			if (x > 0.0f && x + ww > width)
 			{
 				x = 0.0f;
@@ -87,34 +90,59 @@ void Session::drawDialogue()
 		return;
 	}
 	const Ref& speaker = w.refs[dlg.ref];
-	header(speaker.actor >= 0 ? w.game.actors[speaker.actor].name.str() : speaker.id.str());
-
-	const float tx = 4, ty = 24, tw = 206, th = 212;
+	const std::string name = speaker.actor >= 0 ? w.game.actors[speaker.actor].name.str() : speaker.id.str();
+	// (on the Vita the talk lies low over the world, the speaker seen above it: what is said at the left, what can be asked
+	// at the right)
+	const bool wide = wideScreen();
+	const float tx = wide ? 40 : 4, ty = wide ? 214 : 24, tw = wide ? 600 : 206, th = wide ? 272 : 212;
+	const float px = wide ? 672 : 214, py = wide ? 214 : 24, pw = wide ? 264 : 104, ph = wide ? 272 : 180, ps = wide ? 0.72f : 0.38f;
+	dlgTextScale = wide ? 0.76f : 0.5f;
+	const float wordH = uiLineHeight(dlgTextScale);
+	if (wide)
+	{
+		Brand::plate(24, 160, Brand::kW - 48, 332, 0.84f);
+		uiRect(24, 160, Brand::kW - 48, 2, Brand::fade(Brand::kBronze, 0.9f));
+		Brand::text(40, 170, 0.98f, Brand::kBone, name);
+		if (speaker.recType == REC_NPC_)
+		{
+			// how they feel about the player
+			const int d = std::max(0, std::min(100, w.disposition(dlg.ref)));
+			uiRect(672, 180, 264, 14, Brand::fade(Brand::kNight, 0.9f));
+			uiRect(674, 182, 260.0f * d / 100, 10, d < 30 ? col::health : d < 60 ? Brand::kBronze : col::fatigue);
+			Brand::text(804, 176, 0.56f, Brand::kBone, std::to_string(d) + " / 100", 0);
+		}
+		uiRect(656, 208, 1, 276, Brand::fade(Brand::kBronze, 0.6f));
+	}
+	else
+		header(name);
 	if (wordsRevision != dlg.revision)
 		layoutDialogue(tw - 6);
 	const UiInput& in = uiIn();
 	if (in.touching && in.touchX < tx + tw && in.touchY > ty)
 		dlgScroll -= in.dragDY;
-	if (in.held & KEY_R) dlgScroll += 3;
-	if (in.held & KEY_L) dlgScroll -= 3;
-	dlgScroll += uiStickScroll();
+	if (in.held & KEY_R) dlgScroll += wide ? 7 : 3;
+	if (in.held & KEY_L) dlgScroll -= wide ? 7 : 3;
+	dlgScroll += uiStickScroll() * (wide ? 2.0f : 1.0f);
 	dlgScroll = fmaxf(0.0f, fminf(dlgScroll, fmaxf(0.0f, wordsHeight - th)));
 
-	uiPanel(tx - 2, ty - 2, tw + 2, th + 2);
+	if (wide)
+		Brand::scrollbar(tx + tw + 6, ty, th, dlgScroll, wordsHeight);
+	else
+		uiPanel(tx - 2, ty - 2, tw + 2, th + 2);
 	int clicked = -1000;
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)(240 - (ty + th)), (u32)(320 - (tx + tw)), (u32)(240 - ty), (u32)(320 - tx));
+	C2D_Clip(tx, ty, tw, th);
 	for (auto& wd : words)
 	{
 		float y = ty + 2 + wd.y - dlgScroll;
-		if (y + 16 < ty || y > ty + th)
+		if (y + wordH < ty || y > ty + th)
 			continue;
-		uiText(tx + 3 + wd.x, y, 0.5f, wd.color, wd.text);
-		if (wd.action != -1 && wd.action != -1000 && uiHit(tx + 3 + wd.x, y, wd.w, 16))
+		uiText(tx + 3 + wd.x, y, dlgTextScale, wd.color, wd.text);
+		if (wd.action != -1 && wd.action != -1000 && uiHit(tx + 3 + wd.x, y, wd.w, wordH))
 			clicked = wd.action;
 	}
 	C2D_Flush();
-	C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+	C2D_ClipOff();
 
 	bool choosing = !dlg.choices.empty();
 	bool merchant = isMerchant(dlg.ref);
@@ -153,7 +181,7 @@ void Session::drawDialogue()
 		rows.insert(rows.end(), dlg.topics.begin(), dlg.topics.end());
 	}
 	const int lead = (int)svc.size();
-	int pick = uiWrapList(list, 214, 24, 104, 180, rows, 0.38f, !choosing, lead);
+	int pick = uiWrapList(list, px, py, pw, ph, rows, ps, !choosing, lead);
 	if (pick >= 0 && pick < lead)
 	{
 		switch (svc[pick])
@@ -233,15 +261,18 @@ void Session::drawDialogue()
 		static UiList choiceList;
 		if (choiceList.selected < 0 || choiceList.selected >= (int)texts.size())
 			choiceList.selected = 0;
-		int c = uiWrapList(choiceList, 214, 24, 104, 180, texts, 0.38f, true);
+		int c = uiWrapList(choiceList, px, py, pw, ph, texts, ps, true);
 		focus = choiceList.selected;
 		if (c >= 0)
 			clicked = -2 - c;
 	}
 	if (pick >= lead && pick < (int)rows.size())
 		clicked = -3000 - pick;
-	bool bye = uiButton(216, 208, 100, 28, w.game.gmst("sgoodbye", "Goodbye"), false, !choosing) ||
-		(!choosing && (in.down & KEY_B));
+	if (wide)
+		Brand::hints({ { Brand::CROSS, choosing ? "Answer" : dlg.goodbye ? "" : "Ask" }, { Brand::CIRCLE, choosing ? "" : w.game.gmst("sgoodbye", "Goodbye") } },
+			w.game.gmstLabel("sgold", "Gold") + " " + std::to_string(w.itemCount("gold_001")));
+	bool bye = wide ? !choosing && ((in.down & KEY_B) || uiHit(120, Brand::kH - 46, 160, 46))
+		: uiButton(216, 208, 100, 28, w.game.gmst("sgoodbye", "Goodbye"), false, !choosing) || (!choosing && (in.down & KEY_B));
 
 	if (clicked <= -3000)
 	{
@@ -278,11 +309,56 @@ bool Session::serviceRefused()
 void Session::drawPersuade()
 {
 	const Ref& npc = w.refs[dlg.ref];
-	header(w.game.gmst("spersuasion", "Persuasion"), "Disposition " + std::to_string(w.disposition(dlg.ref)));
+	if (!wideScreen())
+		header(w.game.gmst("spersuasion", "Persuasion"), "Disposition " + std::to_string(w.disposition(dlg.ref)));
 	int gold = w.itemCount("gold_001");
 	static const char* gm[6] = { "sadmire", "sintimidate", "staunt", "sbribe 10 gold", "sbribe 100 gold", "sbribe 1000 gold" };
 	static const char* fallback[6] = { "Admire", "Intimidate", "Taunt", "Bribe 10 Gold", "Bribe 100 Gold", "Bribe 1000 Gold" };
 	static const int cost[6] = { 0, 0, 0, 10, 100, 1000 };
+	if (wideScreen())
+	{
+		namespace B = Brand;
+		const int d = std::max(0, std::min(100, w.disposition(dlg.ref)));
+		B::plate(24, 160, B::kW - 48, 332, 0.84f);
+		uiRect(24, 160, B::kW - 48, 2, B::fade(B::kBronze, 0.9f));
+		B::text(40, 170, 0.98f, B::kBone, npc.actor >= 0 ? w.game.actors[npc.actor].name.str() : npc.id.str());
+		B::text(40, 212, 0.70f, B::kAsh, w.game.gmst("spersuasion", "Persuasion"));
+		// how they feel about the player, large: it is what this changes
+		uiRect(40, 262, 380, 20, B::fade(B::kNight, 0.9f));
+		uiRect(42, 264, 376.0f * d / 100, 16, d < 30 ? col::health : d < 60 ? B::kBronze : col::fatigue);
+		B::text(40, 236, 0.66f, B::kGold, "Disposition");
+		B::text(420, 236, 0.66f, B::kBone, std::to_string(d) + " / 100", 1);
+		// (what they said to the last try)
+		if (!dlg.history.empty())
+		{
+			float y = 300;
+			for (auto& l : uiWrap(dlg.history.back().text, 380, 0.70f))
+			{
+				if (y > 466)
+					break;
+				B::text(40, y, 0.70f, B::kBone, l);
+				y += uiLineHeight(0.70f);
+			}
+		}
+		uiRect(450, 176, 1, 304, B::fade(B::kBronze, 0.6f));
+		std::vector<B::Row> rows;
+		for (int k = 0; k < 6; k++)
+			rows.push_back({ w.game.gmst(gm[k], fallback[k]), "", -1, false, cost[k] > gold });
+		const int pick = B::rows(list2, 466, 176, 456, 304, 50, rows, true);
+		B::hints({ { B::CROSS, "Try it" }, { B::CIRCLE, w.game.gmst("sback", "Back") } }, w.game.gmstLabel("sgold", "Gold") + " " + std::to_string(gold));
+		if (pick >= 0 && cost[pick] <= gold)
+		{
+			playSound(-1, "Menu Click");
+			persuade(pick);
+			screen = SCR_PERSUADE;            // (more than one try in a row, the answer read here)
+		}
+		else if (uiIn().down & KEY_B)
+		{
+			playSound(-1, "Menu Click");
+			screen = SCR_DIALOGUE;
+		}
+		return;
+	}
 	for (int k = 0; k < 6; k++)
 		if (uiButton(60, 30 + k * 28, 200, 24, w.game.gmst(gm[k], fallback[k]), false, cost[k] <= gold) && cost[k] <= gold)
 		{

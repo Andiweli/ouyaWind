@@ -1,6 +1,6 @@
 #include "components/misc/cardtext.hpp"
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -12,7 +12,7 @@
 
 namespace
 {
-const char* const kPath = "sdmc:/3ds/mw3ds/texts.bin";
+const char* const kPath = "ux0:data/vitawind/texts.bin";
 // The header: "MWTX", the format, where the texts end, the 64-bit hash of all of them. Each text after it is its
 // length (4 bytes) and its bytes; a CardText is where that length starts (never 0: the header is there)
 const uint32_t kVersion = 1;
@@ -20,7 +20,7 @@ const uint32_t kHeader = 24;
 
 enum Mode { HEAP, CHECK, WRITE };
 
-LightLock s_lock = 1;               // unlocked (LightLock_Init sets 1)
+SysLock s_lock = {};               // (zeroed: ready and unlocked)
 Mode s_mode = HEAP;
 bool s_loading = false, s_writeFailed = false;
 uint32_t s_next = kHeader, s_fileEnd = 0;
@@ -117,7 +117,7 @@ CardText CardText::store(const std::string& s)
 	if (s.empty())
 		return t;
 	uint32_t n = (uint32_t)s.size();
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	t.off_ = s_next;
 	s_next += 4 + n;
 	if (s_loading)
@@ -135,7 +135,7 @@ CardText CardText::store(const std::string& s)
 		s_heap.push_back({ t.off_, Atom::stored(s).c_str() });
 		s_heapBytes += n + 1;
 	}
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 	return t;
 }
 
@@ -144,12 +144,12 @@ std::string CardText::str() const
 	if (!off_)
 		return std::string();
 	std::string out;
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	for (const Recent& r : s_recent)
 		if (r.off == off_)
 		{
 			out = r.text;
-			LightLock_Unlock(&s_lock);
+			sysUnlock(&s_lock);
 			return out;
 		}
 	if (s_read && off_ < s_fileEnd)
@@ -180,13 +180,13 @@ std::string CardText::str() const
 		if (it != s_heap.end() && it->first == off_)
 			out = it->second;
 	}
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 	return out;
 }
 
 void CardText::loadBegin()
 {
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	if (s_read)
 		fclose(s_read);
 	s_read = nullptr;
@@ -200,12 +200,12 @@ void CardText::loadBegin()
 	}
 	else
 		s_mode = openWrite() ? WRITE : HEAP;
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 }
 
 bool CardText::loadEnd()
 {
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	s_loading = false;
 	s_parseNext = s_next;
 	s_parseHash = s_hash;
@@ -214,7 +214,7 @@ bool CardText::loadEnd()
 		ok = finishWrite() && openRead();
 	else if (s_mode == CHECK)
 		ok = openRead();
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 	if (s_mode == HEAP)
 		logf("texts: no card file (%s), the texts stay in the heap", kPath);
 	else if (ok)
@@ -226,22 +226,22 @@ bool CardText::loadEnd()
 
 void CardText::rewriteBegin()
 {
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	bool failedBefore = s_mode == WRITE;      // (a write that failed: the heap this time)
 	startWalk();
 	s_mode = !failedBefore && openWrite() ? WRITE : HEAP;
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 }
 
 bool CardText::rewriteEnd()
 {
-	LightLock_Lock(&s_lock);
+	sysLock(&s_lock);
 	s_loading = false;
 	bool same = s_next == s_parseNext && s_hash == s_parseHash;
 	bool ok = true;
 	if (s_mode == WRITE)
 		ok = finishWrite() && openRead();
-	LightLock_Unlock(&s_lock);
+	sysUnlock(&s_lock);
 	if (!same)
 		logf("texts: the second walk didn't find the parse's texts (%lu / %lu bytes): dialogue and books will be wrong",
 			(unsigned long)s_next, (unsigned long)s_parseNext);

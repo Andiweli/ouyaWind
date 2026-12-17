@@ -13,6 +13,7 @@ Output under out/data/:
   textures/<name>.t3x    encoded later by textures.TextureSet
 """
 import hashlib
+import os
 import json
 import math
 import re
@@ -877,7 +878,9 @@ class Converter:
         tools = Path(__file__).parent
         code = b"".join((tools / f).read_bytes() for f in ("convert_cell.py", "meshes.py", "nif.py", "actors.py",
                         "npc.py", "creature.py", "terrain.py", "textures.py", "mwfiles.py",
-                        "particles.py", "npcstats.py"))
+                        "particles.py", "npcstats.py", "vita.py"))
+        # (the console it's for: the Vita's cells name Data Files' pictures, the 3DS's their .t3x)
+        code += os.environ.get("VITAWIND_TARGET", "3ds").lower().encode()
         # (and the mod folders laid over Data Files: another overlay is other meshes; and the plugins: a plugin's
         # record can give an object another mesh without touching the cell)
         code += ";".join(str(d) for d in OVERLAYS).encode() + content_key().encode()

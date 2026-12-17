@@ -1,5 +1,7 @@
 // The alchemy screen a mortar and pestle opens
 #include <cmath>
+#include "mwgui/brand.hpp"
+#include "platform/pad.hpp"
 #include <functional>
 
 #include "mwgui/windowmanagerimp.hpp"
@@ -11,6 +13,11 @@
 // Alchemy knows; the rest "?"), Create / Close. Morrowind's window shows pictures in its slots; ours had names on buttons
 void Session::drawAlchemy()
 {
+	if (wideScreen())
+	{
+		drawWideAlchemy();
+		return;
+	}
 	header(w.game.gmst("salchemy", "Alchemy"));
 	float q[4];
 	bestApparatus(w, q);

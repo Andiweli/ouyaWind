@@ -129,9 +129,9 @@ bool Session::equipItem(int index, bool force)
 		if (en->type == ENCH_CONSTANT)
 			for (const SpellEffect& e : std::vector<SpellEffect>(en->effects))
 				instantEffect(e.effect, (float)(e.max > e.min ? e.min + rand() % (e.max - e.min + 1) : e.min));
-	// a weapon or shield taken in hand: read now, in the menu, what its first draw would read (Session::warmWeapon)
+	// a weapon or shield taken in hand: what its first draw would read is read ahead (Session::warmWeapon)
 	if (hand(o) || shield(o))
-		warmWeapon();
+		warmWeapon(false);
 	return true;
 }
 

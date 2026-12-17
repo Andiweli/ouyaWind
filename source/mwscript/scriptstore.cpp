@@ -1,13 +1,13 @@
 // The scripts' trees kept on the card instead of the heap. Of 1,200 scripts (Bloodmoon's data) a few dozen run at any
 // moment (the loaded cells' objects, the global ones started); as trees in the heap they all took about 2 MB of an Old
-// 3DS's 39 MB. At the load each tree goes to the card (sdmc:/3ds/mw3ds/scripts.bin); scriptBody reads one back when the
+// 3DS's 39 MB. At the load each tree goes to the card (ux0:data/vitawind/scripts.bin); scriptBody reads one back when the
 // script runs, and one that hasn't run for ten seconds goes again (scriptsTick).
 //
 // The file is kept from one start to the next (components/misc/cardslices.hpp): a start with the same data writes
 // nothing. A tree's texts are written out as letters and found again in the Atom pool when read (the parse interned
 // every one of them, the message texts too). The script's name, locals and flags stay in the heap. Without a card (the file can't be written) the trees stay in the heap, as
 // before. The main thread only.
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,7 +21,7 @@
 
 namespace
 {
-const char* const kPath = "sdmc:/3ds/mw3ds/scripts.bin";
+const char* const kPath = "ux0:data/vitawind/scripts.bin";
 CardSlices s_file(kPath, 2);         // (2: texts as letters; 1 wrote them as pool addresses)
 const unsigned kIdle = 300;           // frames a tree stays after its script last ran (ten seconds at 30)
 

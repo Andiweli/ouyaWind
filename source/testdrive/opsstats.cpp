@@ -1,6 +1,6 @@
 // Tokens: stats and services (skills, enchanting, spells, repairs, training, trade, levels)
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

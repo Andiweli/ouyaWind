@@ -6,15 +6,15 @@ or memory limits. A case that takes minutes on Azahar takes seconds here.
 ## How it works
 
 - `build.py` compiles the game's own `source/*.cpp` with zig (`python -m ziglang`), against stand-in 3DS headers in
-  `stub/`. zlib is downloaded once into `build/native/zlib`. Output: `build/native/mw3ds-native.exe`.
+  `stub/`. zlib is downloaded once into `build/native/zlib`. Output: `build/native/vitawind-native.exe`.
 - The game is `source/engine.cpp` (start-up, title, input, the frame loop), the same code in both builds. Each build's entry
   file only defines the two hooks in `source/platform/platform.hpp` and calls `appMain`: `source/main.cpp` (the console: a run's
-  end changes nothing) and `main_native.cpp` (here: the process ends when the script does, and `MW3DS_FAILFAST` stops a
+  end changes nothing) and `main_native.cpp` (here: the process ends when the script does, and `VITAWIND_FAILFAST` stops a
   run at its first failure). `build.py` refuses an entry file that holds anything else. `source/` is never edited by
   this build.
 - `native_stubs.cpp` and `stub/` stand in for what the 3DS provided:
-  - `sdmc:/3ds/mw3ds/...` maps to a folder (`NATIVE_SD`, default `build/native/sd`); `.../data` maps to the converted
-    game data (`MW3DS_DATA`, e.g. `out/world`), read in place.
+  - `ux0:data/vitawind/...` maps to a folder (`NATIVE_SD`, default `build/native/sd`); `.../data` maps to the converted
+    game data (`VITAWIND_DATA`, e.g. `out/world`), read in place.
   - Audio playback and the dev updater do nothing; sound buffers finish the moment they are queued.
   - Drawing is off unless a screenshot is wanted (see Screenshots): then `native_gpu.cpp` draws both screens in
     software. Off, every texture counts as loaded and nothing is read.
@@ -26,6 +26,12 @@ or memory limits. A case that takes minutes on Azahar takes seconds here.
   pass or fail from run to run on either side: `mech-enchant` did on the emulator too.
 - The case files and their parser are the same as on the emulator. Scripted steps use the fixed `dt = 1/30`, so
   the run does not depend on real time.
+
+## On a Mac, and on the Vita's data
+
+On macOS `build.py` compiles with the system's clang (Xcode's command line tools): zig's bundled C++ library doesn't build
+there. The Vita converter's data (`tools/vita/convert.py`: `out/vita/data`) names Morrowind's own textures and sounds,
+which the game reads from Data Files: set `VITAWIND_DATA_FILES` to an install's `Data Files` folder for those runs.
 
 ## Commands (from the repo root)
 
@@ -59,7 +65,7 @@ is allocated outside it. Its session heap measured within 2% of Azahar's (20.9 M
 python tools\test\native\build.py --mem
 python tools/test/run_native_all.py --mem --ignore-warnings          # every case on its console's capped heap
 python tools/test/run_native_all.py --mem --old3ds --ignore-warnings # every case as an Old 3DS (39 MB)
-tools/test/run_test.py <case> --native --old3ds --exe build/native-mem/mw3ds-native.exe
+tools/test/run_test.py <case> --native --old3ds --exe build/native-mem/vitawind-native.exe
 ```
 
 A case that needs more heap than an Old 3DS has logs `crash: out of memory (new)` and ends; `EXPECT:heappeak` reads the
@@ -129,7 +135,7 @@ Known differences:
   Azahar draws it white.
 - The 3DS system font is not on the PC: before the Morrowind font is loaded (title, first loading screen) text shows
   as grey blocks. The Morrowind font is drawn exactly.
-- Mipmaps only with `MW3DS_NATIVE_MIPS=1`: one level a triangle by its longest texel step (mipLevel), a guess at the
+- Mipmaps only with `VITAWIND_NATIVE_MIPS=1`: one level a triangle by its longest texel step (mipLevel), a guess at the
   console's rule not yet matched to its shots. Stereo shows the left eye only.
 
 ## What to trust

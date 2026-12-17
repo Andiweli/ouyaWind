@@ -3,7 +3,7 @@
 # slots OpenMW's FontLoader table moves (a with ogonek at 0x85 and 0xA0, e with ogonek at 0x88 ...), and the code page's
 # own places for them (0xB9, 0xEA ...) are empty, 2 pixels wide. Several slots naming one letter, the converter took the
 # last, the empty one: a / e with ogonek, c acute, z dot vanished and o acute drew as a gap; s acute (one slot) was right.
-# Needs data converted with MW3DS_ENCODING=win1250 from a Polish release's fonts (run by name, --data <that folder>).
+# Needs data converted with VITAWIND_ENCODING=win1250 from a Polish release's fonts (run by name, --data <that folder>).
 3 0 0 0 0 MSG
 # Every Polish letter is drawn from a glyph with a picture (the empty slots are 0 x 0, 2 to 17 wide)
 0.3 0 0 0 0 EXPECT:glyphdrawn:261:eq:1+EXPECT:glyphdrawn:281:eq:1+EXPECT:glyphdrawn:263:eq:1+EXPECT:glyphdrawn:380:eq:1+EXPECT:glyphdrawn:378:eq:1+EXPECT:glyphdrawn:243:eq:1+EXPECT:glyphdrawn:322:eq:1+EXPECT:glyphdrawn:324:eq:1+EXPECT:glyphdrawn:347:eq:1

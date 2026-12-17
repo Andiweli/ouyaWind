@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 IS_WINDOWS = os.name == "nt"
-NATIVE_EXE = "build/native/mw3ds-native.exe"          # (build.py names it .exe on every system)
+NATIVE_EXE = "build/native/vitawind-native.exe"          # (build.py names it .exe on every system)
 TEST_DIR = ROOT / "tools" / "test"
 CASES = TEST_DIR / "cases"
 
@@ -65,7 +65,7 @@ def msys_path(path):
 
 
 def _msys_bash():
-    return Path(get_env("MW3DS_MSYS2_DIR", "your MSYS2 folder")) / "usr" / "bin" / "bash.exe"
+    return Path(get_env("VITAWIND_MSYS2_DIR", "your MSYS2 folder")) / "usr" / "bin" / "bash.exe"
 
 
 def devkitpro_bash(command, capture=False):
@@ -126,7 +126,7 @@ def download(url, dest, tries=3):
     errors = []
     for attempt in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "mw3ds-converter"})
+            req = urllib.request.Request(url, headers={"User-Agent": "vitawind-converter"})
             with urllib.request.urlopen(req, timeout=120) as r, open(part, "wb") as f:
                 shutil.copyfileobj(r, f, 1 << 20)
             part.replace(dest)
@@ -136,7 +136,7 @@ def download(url, dest, tries=3):
             time.sleep(2 * (attempt + 1))
     curl = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "curl.exe"
     if IS_WINDOWS and curl.is_file():
-        r = subprocess.run([str(curl), "-fsSL", "--retry", "3", "--retry-delay", "5", "-A", "mw3ds-converter",
+        r = subprocess.run([str(curl), "-fsSL", "--retry", "3", "--retry-delay", "5", "-A", "vitawind-converter",
                             "-o", str(part), url], capture_output=True, text=True, creationflags=hidden_flags())
         if r.returncode == 0 and part.is_file():
             part.replace(dest)

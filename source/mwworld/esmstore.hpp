@@ -5,7 +5,7 @@
 #include "components/misc/cardtext.hpp"
 #include "mwgui/uitheme.hpp"
 
-#include <3ds/types.h>
+#include "platform/sys.hpp"
 
 #include <string>
 #include <unordered_map>

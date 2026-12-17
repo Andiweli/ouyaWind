@@ -1,5 +1,6 @@
 // Items: books, containers, the inventory, the magic menu
 #include <cmath>
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 #include "mwgui/windowmanagerimp.hpp"
@@ -9,6 +10,86 @@
 // How a quick key is set from Inventory / Magic: the D-pad moves the selection there, so a button is held with it. Y,
 // which an Old 3DS has (no ZL there); ZL still does it on a New 3DS (Session::assignQuickKey)
 const char* kQuickHint = "Hold Y + D-pad: set quick key";
+
+// What one does first with an item (equip, read, drink, use), as its button says it; "" for what is only carried
+std::string Session::inventoryFirst(int sel)
+{
+	const InventoryItem& it = w.inventory[sel];
+	const Object* o = w.game.object(it.id);
+	if (!o)
+		return "";
+	if (o->recType == REC_BOOK)
+		return "Read";
+	if (!o->effects.empty() && (o->recType == REC_ALCH || o->recType == REC_INGR))
+		return o->recType == REC_ALCH ? "Drink" : "Eat";
+	if (o->recType == REC_APPA || o->recType == REC_REPA || !it.soul.empty())
+		return w.game.gmstLabel("suse", "Use");
+	if (o->recType == REC_WEAP || o->recType == REC_ARMO || o->recType == REC_CLOT || o->recType == REC_LIGH || o->recType == REC_LOCK
+		|| o->recType == REC_PROB)
+		return it.equipped ? w.game.gmstLabel("sunequip", "Unequip") : w.game.gmstLabel("sequip", "Equip");
+	return "";
+}
+
+void Session::inventoryAct(const std::string& what, int sel)
+{
+	const Object* o = w.game.object(w.inventory[sel].id);
+	const std::string useLabel = w.game.gmstLabel("suse", "Use");
+	if (what == "Drink" || what == "Eat")
+		consume(w.inventory[sel].id);
+	else if (what == "Recharge")
+	{
+		rechargeGem = w.inventory[sel].soul;
+		list2 = UiList();
+		screen = SCR_RECHARGE;
+		playSound(-1, "Menu Click");
+	}
+	else if (what == useLabel && o->recType == REC_REPA)
+	{
+		openRepair(-1, sel);
+		playSound(-1, "Menu Click");
+	}
+	else if (what == useLabel && !w.inventory[sel].soul.empty())
+	{
+		openEnchanting(-1);
+		playSound(-1, "Menu Click");
+	}
+	else if (what == useLabel)
+	{
+		alchemySlots.clear();
+		list2 = UiList();
+		screen = SCR_ALCHEMY;
+		playSound(-1, "Menu Click");
+	}
+	else if (what == "Read")
+	{
+		if (readRefused())
+			return;
+		std::string id = w.inventory[sel].id;
+		// its script holds PCSkipEquip 1: not read, only OnPCEquip set for the script to act (OpenMW's useItem: the
+		// sealed Hlaalu treasury papers, Bloodmoon's Sovngarde book)
+		if (float* skip = w.itemScriptLocal(id, "pcskipequip"); skip && *skip == 1.0f)
+		{
+			w.setItemScriptLocal(id, "onpcequip", 1.0f);
+			return;
+		}
+		bookItemsGrid = grid;
+		openScreen(SCR_BOOK);
+		bookFromItems = true;
+		bookItem = id;
+		playSound(-1, o->scroll ? "scroll" : "Book Open");
+	}
+	else
+	{
+		if (w.inventory[sel].equipped)
+		{
+			w.inventory[sel].equipped = false;
+			playSound(-1, "Item Misc Up");
+			w.refreshStats();
+		}
+		else
+			equipItem(sel);
+	}
+}
 
 void Session::drawInventory()
 {
@@ -173,61 +254,8 @@ void Session::drawInventory()
 				grid.selected = -1;
 			}
 		}
-		else if (labels[b] == "Drink" || labels[b] == "Eat")
-			consume(w.inventory[sel].id);
-		else if (labels[b] == "Recharge")
-		{
-			rechargeGem = w.inventory[sel].soul;
-			list2 = UiList();
-			screen = SCR_RECHARGE;
-			playSound(-1, "Menu Click");
-		}
-		else if (labels[b] == useLabel && o->recType == REC_REPA)
-		{
-			openRepair(-1, sel);
-			playSound(-1, "Menu Click");
-		}
-		else if (labels[b] == useLabel && !w.inventory[sel].soul.empty())
-		{
-			openEnchanting(-1);
-			playSound(-1, "Menu Click");
-		}
-		else if (labels[b] == useLabel)
-		{
-			alchemySlots.clear();
-			list2 = UiList();
-			screen = SCR_ALCHEMY;
-			playSound(-1, "Menu Click");
-		}
-		else if (labels[b] == "Read")
-		{
-			if (readRefused())
-				return;
-			std::string id = w.inventory[sel].id;
-			// its script holds PCSkipEquip 1: not read, only OnPCEquip set for the script to act (OpenMW's useItem: the
-			// sealed Hlaalu treasury papers, Bloodmoon's Sovngarde book)
-			if (float* skip = w.itemScriptLocal(id, "pcskipequip"); skip && *skip == 1.0f)
-			{
-				w.setItemScriptLocal(id, "onpcequip", 1.0f);
-				return;
-			}
-			bookItemsGrid = grid;
-			openScreen(SCR_BOOK);
-			bookFromItems = true;
-			bookItem = id;
-			playSound(-1, o->scroll ? "scroll" : "Book Open");
-		}
 		else
-		{
-			if (w.inventory[sel].equipped)
-			{
-				w.inventory[sel].equipped = false;
-				playSound(-1, "Item Misc Up");
-				w.refreshStats();
-			}
-			else
-				equipItem(sel);
-		}
+			inventoryAct(labels[b], sel);
 	}
 	else if (b == (int)labels.size() - 1 || (in.down & KEY_B))
 		closeScreen();

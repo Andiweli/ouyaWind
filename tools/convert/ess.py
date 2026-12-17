@@ -2,7 +2,7 @@
 
     python tools/convert/ess.py <save.ess> [more.ess ...] --data out/world --out <folder>
 
-Writes <folder>/3ds/mw3ds/saves/pc_<save name>.json and its .meta: copy the 3ds folder to the root of the SD card
+Writes <folder>/data/vitawind/saves/pc_<save name>.json and its .meta: copy the 3ds folder to the root of the SD card
 and the saves show in the game's Saves list (they merge with the saves already there; none is overwritten, as the
 game's own are save_NNN.json).
 
@@ -745,7 +745,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("saves", nargs="+", type=Path, help="Morrowind .ess saves")
     ap.add_argument("--data", type=Path, required=True, help="the converted game (out/world)")
-    ap.add_argument("--out", type=Path, required=True, help="folder to write 3ds/mw3ds/saves/ into")
+    ap.add_argument("--out", type=Path, required=True, help="folder to write data/vitawind/saves/ into")
     args = ap.parse_args()
 
     tables = game_tables(args.data)
@@ -769,7 +769,7 @@ def main():
             print(f"  not converted: {e or 'a record the save should have is missing'}")
             failed += 1
             continue
-        out = args.out / "3ds" / "mw3ds" / "saves" / f"pc_{mwfiles.safe_name(ess.stem)}.json"
+        out = args.out / "data" / "vitawind" / "saves" / f"pc_{mwfiles.safe_name(ess.stem)}.json"
         write_save(save, out, place, ess)
         st = save["stats"]
         print(f"  {st['name']}, level {st['level']} {st['race']} {st['class']}, in {place} ({save['cell']}): "

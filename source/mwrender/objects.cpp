@@ -1,4 +1,6 @@
 #include "mwrender/objects.hpp"
+#include "components/vfs/manager.hpp"
+#include "platform/gpumem.hpp"
 #include <sys/stat.h>
 #include "components/misc/planes.hpp"
 #include "components/files/datapath.hpp"
@@ -36,9 +38,31 @@ struct __attribute__((packed)) BatchHeader
 	u32 numVerts, numIndices;
 };
 
+// The converter's own pictures are DDS files laid over Data Files (tools/convert/vita.py): <data>/art/water/water00.t3x is
+// vitawind/art/water/water00.dds there. Its Data Files key, else "" (a 3DS .t3x in the data folder)
+static std::string madePictureKey(const char* path)
+{
+	size_t n = strlen(path);
+	if (!Vfs::ready() || n < 4 || strcasecmp(path + n - 4, ".t3x") != 0)
+		return "";
+	// (the data folder's own path may hold any number of folders: the picture's name is what is left after it)
+	for (const char* p = path; p; p = strchr(p, '/'))
+	{
+		if (*p == '/')
+			p++;
+		std::string key = "vitawind/" + std::string(p, path + n - 4 - p) + ".dds";
+		if (Vfs::exists(key))
+			return key;
+	}
+	return "";
+}
+
 bool texImportFile(C3D_Tex* tex, const char* path)
 {
 	MarkScope mark("texture read");
+	std::string made = madePictureKey(path);
+	if (!made.empty())
+		return C3D_TexFromPicture(tex, made.c_str());
 	FILE* f = fopen(path, "rb");
 	if (!f)
 		return false;
@@ -80,7 +104,7 @@ static void trimClearTriangles(CellBatch& b)
 	if (kept == b.numIndices)
 		return;
 	b.numIndices = kept;
-	GSPGPU_FlushDataCache(b.indices, kept * 2);
+	gpuMemFlush(b.indices, kept * 2);
 }
 
 // shared: a shared model's batches (format 11), 12-byte vertices without colour
@@ -160,7 +184,7 @@ static bool readBatches(FILE* f, std::vector<CellBatch>& out, Cell& cell, u32 ve
 		b.indices = (u16*)lockedLinearAlloc(ibytes);
 		if (!b.verts || !b.indices)
 		{
-			logf("cell: out of linear memory at batch %lu (%lu KB free)", i, linearSpaceFree() / 1024);
+			logf("cell: out of linear memory at batch %lu (%lu KB free)", i, gpuMemAvail() / 1024);
 			lockedLinearFree(b.verts);
 			lockedLinearFree(b.indices);
 			return false;
@@ -177,8 +201,8 @@ static bool readBatches(FILE* f, std::vector<CellBatch>& out, Cell& cell, u32 ve
 		}
 		// The CPU wrote them through its data cache: the GPU reads memory, so write it back first
 		// (without this a real 3DS draws from stale memory and can hang; emulators have no cache)
-		GSPGPU_FlushDataCache(b.verts, vbytes);
-		GSPGPU_FlushDataCache(b.indices, ibytes);
+		gpuMemFlush(b.verts, vbytes);
+		gpuMemFlush(b.indices, ibytes);
 		if (bh.numIndices & 1)
 			fseek(f, 2, SEEK_CUR);
 		cell.geometryBytes += vbytes + ibytes;
@@ -237,12 +261,12 @@ static bool readShared(FILE* f, Cell& cell, u32 version)
 			sm.colors = (u8*)lockedLinearAlloc(bytes);
 			if (!sm.colors)
 			{
-				logf("cell: out of linear memory at shared model %lu (%lu KB free)", k, linearSpaceFree() / 1024);
+				logf("cell: out of linear memory at shared model %lu (%lu KB free)", k, gpuMemAvail() / 1024);
 				return false;
 			}
 			fread(sm.colors, bytes, 1, f);
 			unplane(sm.colors, sm.sets * sm.numVerts, 4);
-			GSPGPU_FlushDataCache(sm.colors, bytes);
+			gpuMemFlush(sm.colors, bytes);
 			cell.geometryBytes += bytes;
 		}
 		cell.models.push_back(sm);
@@ -256,9 +280,9 @@ volatile bool g_streamCancel = false;
 // main and the streaming thread). Taken before any linear-heap lock, never after one.
 struct CacheGuard
 {
-	LightLock* l;
-	CacheGuard(LightLock* lock) : l(lock) { LightLock_Lock(l); }
-	~CacheGuard() { LightLock_Unlock(l); }
+	SysLock* l;
+	CacheGuard(SysLock* lock) : l(lock) { sysLock(l); }
+	~CacheGuard() { sysUnlock(l); }
 };
 
 // A failed texture is tried again up to 3 times: the first failure is often linear memory full at that
@@ -267,18 +291,45 @@ struct CacheGuard
 // first-person pieces, the sky and the retries, and waited out the streaming thread's reads). The
 // texture loads into a copy that goes in under the lock. The caller holds a reference, so the entry
 // outlives the read; when both threads loaded it meanwhile, the second copy is dropped
+// The Vita converter's texture names (tools/convert/vita.py): Morrowind's own picture by its Data Files path
+// ("textures/tx_wood.dds"), or a picture the converter made, which keeps its 3DS name ("vfx_bolt_w.t3x") and lives in
+// <data>/files/vitawind/tex/<stem>.dds. The Data Files key, else "" (a 3DS .t3x in tex/)
+static std::string vitaTextureKey(const std::string& name)
+{
+	size_t n = name.size();
+	auto ends = [&](const char* x) { size_t k = strlen(x); return n >= k && strcasecmp(name.c_str() + n - k, x) == 0; };
+	if (ends(".dds") || ends(".tga") || ends(".bmp"))
+		return name;
+	if (ends(".t3x") && Vfs::ready())
+	{
+		std::string made = "vitawind/tex/" + name.substr(0, n - 4) + ".dds";
+		if (Vfs::exists(made))
+			return made;
+	}
+	return "";
+}
+
 static void tryLoad(TextureCache& c, TextureCache::Entry* e, const char* dataDir, const std::string& name)
 {
 	// (the quit waited for the streaming thread to read every texture of a cell it then threw away: up to 5 s on
 	// hardware after the save, on a screen that looked frozen)
-	if (g_streamCancel && threadGetCurrent())
+	if (g_streamCancel && !sysIsMainThread())
 		return;
+	// A Data Files picture, by its path there (components/vfs, resource/image)
+	std::string key = vitaTextureKey(name);
+	if (!key.empty() && !Vfs::exists(key))
+	{
+		e->missing = true;
+		if (e->fails++ == 0)
+			logf("cell: texture not in Data Files: %s", key.c_str());
+		return;
+	}
 	char path[256];
 	snprintf(path, sizeof(path), "%s", shardedPath(dataDir, "tex", name).c_str());
 	C3D_Tex tex = {};
-	LightLock_Unlock(&c.lock);
-	bool ok = loadTexture(&tex, path);
-	LightLock_Lock(&c.lock);
+	sysUnlock(&c.lock);
+	bool ok = key.empty() ? loadTexture(&tex, path) : C3D_TexFromPicture(&tex, key.c_str());
+	sysLock(&c.lock);
 	if (e->ok)
 	{
 		if (ok)
@@ -295,9 +346,9 @@ static void tryLoad(TextureCache& c, TextureCache::Entry* e, const char* dataDir
 	{
 		// (no such file, the converter wrote none: not worth a read every few seconds while a cell holds it)
 		struct stat st;
-		e->missing = stat(path, &st) != 0;
+		e->missing = key.empty() && stat(path, &st) != 0;
 		if (e->fails++ == 0)
-			logf("cell: texture failed: %s%s", path, e->missing ? " (no such file)" : "");
+			logf("cell: texture failed: %s%s", key.empty() ? path : key.c_str(), e->missing ? " (no such file)" : "");
 	}
 }
 
@@ -334,7 +385,7 @@ C3D_Tex* TextureCache::retry(const char* dataDir, const std::string& name)
 	auto it = entries.find(name);
 	if (it == entries.end())
 		return nullptr;
-	if (!it->second->ok && !it->second->missing && (it->second->fails < 3 || linearSpaceFree() > kRoom))
+	if (!it->second->ok && !it->second->missing && (it->second->fails < 3 || gpuMemAvail() > kRoom))
 		tryLoad(*this, it->second, dataDir, name);
 	return it->second->ok ? &it->second->tex : nullptr;
 }
@@ -425,7 +476,7 @@ bool cellLoad(Cell& cell, const char* dataDir, const char* cellFile, TextureCach
 		cell.textureNames[i] = name;
 		cell.textures[i] = cache.acquire(dataDir, name);
 		missing += cell.textures[i] == nullptr;
-		if (!cell.textures[i] && !(g_streamCancel && threadGetCurrent()))     // (a cancelled read skips them: not missing)
+		if (!cell.textures[i] && !(g_streamCancel && !sysIsMainThread()))     // (a cancelled read skips them: not missing)
 		{
 			CellScopeOff heap;        // (the warnings' list outlives the cell)
 			monitorOnce((std::string("tex:") + name).c_str(), "missing texture %s (first seen in %s)", name, cellFile);
@@ -509,6 +560,112 @@ static void freeBatches(std::vector<CellBatch>& batches)
 		lockedLinearFree(b.indices);
 	}
 	batches.clear();
+}
+
+void cellMerge(Cell& cell, float from, float detailScale, std::vector<MergedAt>& where)
+{
+	std::vector<CellBatch>& in = cell.batches;
+	where.assign(in.size(), MergedAt());
+	std::vector<CellBatch> out;
+	std::vector<std::vector<size_t>> groups;
+	auto same = [](const CellBatch& a, const CellBatch& b) {
+		return a.tex == b.tex && a.flags == b.flags && a.alphaRef == b.alphaRef && a.side == b.side
+			&& memcmp(a.lamp, b.lamp, sizeof(a.lamp)) == 0 && a.scrollU == b.scrollU && a.scrollV == b.scrollV
+			&& a.flipFrames == b.flipFrames && a.flipCols == b.flipCols && a.flipRows == b.flipRows && a.flipFps == b.flipFps
+			&& memcmp(a.posOffset, b.posOffset, sizeof(a.posOffset)) == 0 && memcmp(a.posScale, b.posScale, sizeof(a.posScale)) == 0;
+	};
+	std::vector<u32> verts;
+	for (size_t i = 0; i < in.size(); i++)
+	{
+		const CellBatch& b = in[i];
+		if (b.numIndices < 3 || !b.verts || (b.maxDist > 0.0f && b.maxDist * detailScale < from))
+			continue;
+		size_t g = 0;
+		if (b.stride != CELL_VERTEX_SIZE_PACKED)
+			g = groups.size();
+		for (; g < groups.size(); g++)
+			if (in[groups[g][0]].stride == CELL_VERTEX_SIZE_PACKED && same(in[groups[g][0]], b) && verts[g] + b.numVerts <= 65535)
+				break;
+		if (g == groups.size())
+			groups.emplace_back(), verts.push_back(0);
+		groups[g].push_back(i);
+		verts[g] += b.numVerts;
+	}
+	for (size_t g = 0; g < groups.size(); g++)
+	{
+		const std::vector<size_t>& from_ = groups[g];
+		CellBatch m = in[from_[0]];
+		if (from_.size() > 1)
+		{
+			u32 ni = 0;
+			m.maxDist = 0.0f;
+			for (size_t i : from_)
+			{
+				ni += in[i].numIndices;
+				for (int k = 0; k < 2; k++)
+					m.uvScale[k] = fmaxf(m.uvScale[k], in[i].uvScale[k]);
+				for (int k = 0; k < 3; k++)
+					m.bmin[k] = fminf(m.bmin[k], in[i].bmin[k]), m.bmax[k] = fmaxf(m.bmax[k], in[i].bmax[k]);
+			}
+			m.verts = lockedLinearAlloc(verts[g] * CELL_VERTEX_SIZE_PACKED);
+			m.indices = (u16*)lockedLinearAlloc(ni * 2);
+			if (!m.verts || !m.indices)
+			{
+				// (no room to join them: each as it is)
+				lockedLinearFree(m.verts);
+				lockedLinearFree(m.indices);
+				for (size_t i : from_)
+				{
+					where[i] = { (int)out.size(), 0 };
+					out.push_back(in[i]);
+				}
+				continue;
+			}
+			u32 nv = 0;
+			ni = 0;
+			for (size_t i : from_)
+			{
+				const CellBatch& b = in[i];
+				u8* to = (u8*)m.verts + nv * CELL_VERTEX_SIZE_PACKED;
+				memcpy(to, b.verts, b.numVerts * CELL_VERTEX_SIZE_PACKED);
+				// (each batch has its texture coordinates in a scale of its own: all in the coarsest)
+				const float k0 = b.uvScale[0] / m.uvScale[0], k1 = b.uvScale[1] / m.uvScale[1];
+				if (k0 != 1.0f || k1 != 1.0f)
+					for (u32 v = 0; v < b.numVerts; v++)
+					{
+						s16 uv[2];
+						memcpy(uv, to + v * CELL_VERTEX_SIZE_PACKED + 8, 4);
+						uv[0] = (s16)lroundf(uv[0] * k0), uv[1] = (s16)lroundf(uv[1] * k1);
+						memcpy(to + v * CELL_VERTEX_SIZE_PACKED + 8, uv, 4);
+					}
+				where[i] = { (int)out.size(), ni };
+				for (u32 n = 0; n < b.numIndices; n++)
+					m.indices[ni + n] = (u16)(b.indices[n] + nv);
+				nv += b.numVerts;
+				ni += b.numIndices;
+			}
+			m.numVerts = nv;
+			m.numIndices = ni;
+			gpuMemFlush(m.verts, nv * CELL_VERTEX_SIZE_PACKED);
+			gpuMemFlush(m.indices, ni * 2);
+			for (size_t i : from_)
+			{
+				lockedLinearFree(in[i].verts);
+				lockedLinearFree(in[i].indices);
+			}
+		}
+		else
+			where[from_[0]] = { (int)out.size(), 0 };
+		out.push_back(m);
+	}
+	for (size_t i = 0; i < in.size(); i++)
+		if (where[i].batch < 0)
+		{
+			lockedLinearFree(in[i].verts);
+			lockedLinearFree(in[i].indices);
+		}
+	in.swap(out);
+	cell.batchBoundsOf = 0;
 }
 
 void cellFree(Cell& cell, TextureCache& cache)

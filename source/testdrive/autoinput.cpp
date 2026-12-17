@@ -1,5 +1,6 @@
 // The scripted runs' steps (testdrive/autoinput.hpp)
-#include <3ds.h>
+#include "platform/sys.hpp"
+#include "platform/pad.hpp"
 #include <citro2d.h>
 #include <citro3d.h>
 #include <cmath>
@@ -128,7 +129,9 @@ static u32 parseKeys(const char* s, int* tapX, int* tapY, ScriptedInput* step)
 		{
 			step->layout = strcmp(tok + 9, "goldeneye") == 0 ? CONTROLS_GOLDENEYE
 				: strcmp(tok + 9, "xbox") == 0 || strcmp(tok + 9, "skyrim") == 0 ? CONTROLS_SKYRIM
-				: strcmp(tok + 9, "stylus") == 0 ? CONTROLS_STYLUS : CONTROLS_CLASSIC;
+				: strcmp(tok + 9, "stylus") == 0 ? CONTROLS_STYLUS
+				// (the Vita's bindings, A B X Y being Cross Circle Triangle Square: mwinput/bindings.cpp)
+				: strcmp(tok + 9, "vita") == 0 ? CONTROLS_VITA : CONTROLS_CLASSIC;
 			step->classicPad = strcmp(tok + 9, "classicpad") == 0 ? 1 : strcmp(tok + 9, "classicold") == 0 ? 2 : 0;
 			continue;
 		}
@@ -161,8 +164,8 @@ static u32 parseKeys(const char* s, int* tapX, int* tapY, ScriptedInput* step)
 			step->loadFrom = tok + 5;
 		for (const char* verb : { "GOD", "EXPECT:", "WALKTO:", "FLYTO:", "HOPTO:", "ESCORT:", "KILL:", "FIGHT:", "SKYTO:", "OPEN:", "BRING:", "WAYTO:", "ACTIVATE:", "PICKUP:", "EQUIP:", "UNEQUIP:", "DOORTO:", "LOOT:", "PUT:", "STRIKE:",
 				"SNAP:", "CLASS:", "PCIMPORTCLASS:", "SETSKILL:", "SETATTR:", "SKILLPROG:", "LEVELPROG:", "ENCHANTAT:", "ENCHITEM:", "ENCHGEM:",
-				"ENCHTYPE:", "ADDEFFECT:", "CONFIRM", "SPELLMAKE:", "TRAIN:", "BUY:", "SELL:", "LEVELUP:", "READ:", "FACE:", "DEPTH16:", "SLIDER3D:", "GPUMODEL:", "THROTTLE:", "SAVESRELOAD", "AUTOSAVE", "RESTAUTOSAVE", "DETAILSCALE:", "ACTORDETAIL:",
-				"DUMPTOUR", "TOURSTART", "COE:", "CASTAT:", "POSE:", "BONES:", "SLAY:", "SLAYALL:", "HOSTILE:", "SAYTOPIC:", "TRUNCSAVE:", "REFHEALTH:", "REFADDITEM:", "REFGEAR:", "VMPOSE:", "BODYPOSE:", "SCREEN:", "MAKESPELL:", "USEMADE", "EQUIPMADE", "RECHARGEMADE", "ATTRUPS:", "FILL", "CLEAREFFECTS", "DRINKBREWED", "CASTMADESPELL", "PROBE:", "PROBEUP:", "ACTIVE:", "SETFATIGUE:", "SETMAGICKA:", "HIDEACTORS:", "TRACE:", "HEALTHMAX:", "VFX:", "PLACEAT:", "SETPOS:", "AGE:", "SPRITEBUDGET:", "NPCCAST:", "POV:", "ZOOM:", "FILMCAM:", "SETREP:", "SETDISP:", "KNOW:", "SETBOUNTY:", "JOURNALADD:", "SETJOURNALINDEX:", "ADVANCE:", "ENABLE:", "DISABLE:", "ALARM:", "ROLL:", "SCRIPTROLL:", "RESISTROLL:", "REPAIRAT:", "REPAIRWITH:", "BUYSPELL:", "MOVIE:", "BARTER:", "BARTERSEL:", "INVSEL:", "SHARE:", "SHAREPUT:", "SHARETAKE:", "SHAREDONE", "MAPNOTE:", "TRAVEL:", "SAVESEL:", "SETWEATHER:", "CHANGEWEATHER:", "MODREGION:", "SETITEM:", "SETHEALTH:", "SETALARM:", "SETITEMHEALTH:", "SETITEMCHARGE:", "SETDEAD:", "SETTALKED:", "SETRACE:", "KNOCKDOWN:", "SNEAK", "WEREWOLF", "CLOTHVALUE:", "FATIGUEREGEN:", "GIVEPOTION:", "USE:", "USELOCKPICK:", "USEPROBE:", "SEED:", "RANDSEED", "PCNAME:", "PCRACE:", "PCSEX:", "PCHEAD:", "PCHAIR:", "TYPE:", "TOPICLOG:", "NOTIFY:", "MSGBOX:", "MEMHOLD:", "MEMLEAVE:", "HEAPHOLD:", "HEAPLEAVE:", "MEMREPORT", "UNSEEN", "ENHANCEV2", "SPEEDBOOST:", "MAKEITEM:", "DROPAIM:", "OLDPOTIONS", "PITCH:", "KILLPITCH:", "LANDWATCH", "UNTIL:", "FLOAT:", "GRID:", "HIDE:", "STREAM:", "STREAMAHEAD:", "GAMMA:", "AUTOGAMMA:", "LUX:", "CAMLUMA:", "LOOKSPEED:", "GETURN:", "GEAIM:", "LOOKAHEAD:", "INVERTY:", "SUBTITLES:", "HITNUMBERS:", "SAYLINE:", "LOOPSOUND:", "CON:", "CONSEL", "MAPCELL:", "MAPSEEN:", "CLOCKSHIFT:", "VIEWSCALE:", "ADAPTVIEW:", "RESTMENU", "ADDONS", "MAKEPICK:", "MAKETARGET:", "DUMPSPELLS", "DUMPLEVELED", "DUMPCELLS", "HUDWHOLE", "PICKCHECK:", "MAGICSEL:" })
+				"ENCHTYPE:", "ADDEFFECT:", "CONFIRM", "SPELLMAKE:", "TRAIN:", "BUY:", "SELL:", "LEVELUP:", "READ:", "FACE:", "DEPTH16:", "SLIDER3D:", "GPUMODEL:", "THROTTLE:", "SAVESRELOAD", "AUTOSAVE", "RESTAUTOSAVE", "DETAILSCALE:", "ACTORDETAIL:", "SCENERY:", "HORIZON:",
+				"DUMPTOUR", "TOURSTART", "COE:", "CASTAT:", "POSE:", "BONES:", "SLAY:", "SLAYALL:", "HOSTILE:", "SAYTOPIC:", "TRUNCSAVE:", "REFHEALTH:", "REFADDITEM:", "REFGEAR:", "VMPOSE:", "BODYPOSE:", "SCREEN:", "MAKESPELL:", "USEMADE", "EQUIPMADE", "RECHARGEMADE", "ATTRUPS:", "FILL", "CLEAREFFECTS", "DRINKBREWED", "CASTMADESPELL", "PROBE:", "PROBEUP:", "ACTIVE:", "SETFATIGUE:", "SETMAGICKA:", "HIDEACTORS:", "TRACE:", "HEALTHMAX:", "VFX:", "PLACEAT:", "SETPOS:", "AGE:", "SPRITEBUDGET:", "NPCCAST:", "POV:", "ZOOM:", "FILMCAM:", "SETREP:", "SETDISP:", "KNOW:", "SETBOUNTY:", "JOURNALADD:", "SETJOURNALINDEX:", "ADVANCE:", "ENABLE:", "DISABLE:", "ALARM:", "ROLL:", "SCRIPTROLL:", "RESISTROLL:", "REPAIRAT:", "REPAIRWITH:", "BUYSPELL:", "MOVIE:", "BARTER:", "BARTERSEL:", "INVSEL:", "SHARE:", "SHAREPUT:", "SHARETAKE:", "SHAREDONE", "MAPNOTE:", "TRAVEL:", "SAVESEL:", "SETWEATHER:", "CHANGEWEATHER:", "MODREGION:", "SETITEM:", "SETHEALTH:", "SETALARM:", "SETITEMHEALTH:", "SETITEMCHARGE:", "SETDEAD:", "SETTALKED:", "SETRACE:", "KNOCKDOWN:", "SNEAK", "WEREWOLF", "CLOTHVALUE:", "FATIGUEREGEN:", "GIVEPOTION:", "USE:", "USELOCKPICK:", "USEPROBE:", "SEED:", "RANDSEED", "PCNAME:", "PCRACE:", "PCSEX:", "PCHEAD:", "PCHAIR:", "TYPE:", "TOPICLOG:", "NOTIFY:", "MSGBOX:", "MEMHOLD:", "MEMLEAVE:", "HEAPHOLD:", "HEAPLEAVE:", "OPENS:", "MEMREPORT", "UNSEEN", "ENHANCEV2", "SPEEDBOOST:", "MAKEITEM:", "DROPAIM:", "OLDPOTIONS", "PITCH:", "KILLPITCH:", "LANDWATCH", "UNTIL:", "FLOAT:", "GRID:", "HIDE:", "STREAM:", "STREAMAHEAD:", "GAMMA:", "AUTOGAMMA:", "LUX:", "CAMLUMA:", "LOOKSPEED:", "GETURN:", "GEAIM:", "LOOKAHEAD:", "INVERTY:", "SUBTITLES:", "HITNUMBERS:", "SAYLINE:", "LOOPSOUND:", "CON:", "CONSEL", "MAPCELL:", "MAPSEEN:", "CLOCKSHIFT:", "VIEWSCALE:", "ADAPTVIEW:", "RESTMENU", "ADDONS", "MAKEPICK:", "MAKETARGET:", "DUMPSPELLS", "DUMPLEVELED", "DUMPCELLS", "HUDWHOLE", "PICKCHECK:", "MAGICSEL:", "PICTURE:" })
 			if (strncmp(tok, verb, strlen(verb)) == 0)
 				step->actions.push_back(tok);
 		if (strcmp(tok, "ENCHANT") == 0)
@@ -380,7 +383,7 @@ bool parseStep(const char* line, ScriptedInput& s)
 ScriptedSteps loadAutoinput()
 {
 	ScriptedSteps steps;
-	FILE* f = fopen("sdmc:/3ds/mw3ds/autoinput.txt", "r");
+	FILE* f = fopen("ux0:data/vitawind/autoinput.txt", "r");
 	if (!f)
 		return steps;
 	char line[1024];
@@ -403,7 +406,7 @@ std::vector<CamPose> loadAutocam(const RenderCamera& spawn)
 {
 	std::vector<CamPose> poses;
 	std::string cell;
-	FILE* f = fopen("sdmc:/3ds/mw3ds/autocam.txt", "r");
+	FILE* f = fopen("ux0:data/vitawind/autocam.txt", "r");
 	if (!f)
 		return poses;
 	char line[128];

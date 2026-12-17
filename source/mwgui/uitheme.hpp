@@ -1,6 +1,6 @@
 #pragma once
 
-#include <3ds/types.h>
+#include "platform/sys.hpp"
 #include <string>
 #include <unordered_map>
 #include <vector>

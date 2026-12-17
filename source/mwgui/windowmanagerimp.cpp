@@ -1,4 +1,6 @@
+#include "platform/display.hpp"
 #include <cmath>
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -46,8 +48,11 @@ std::string specName(const World& w, int i)
 	return i >= 0 && i < 3 ? w.game.gmst(kSpecKeys[i]) : "?";
 }
 
+bool g_ownHeading = false;
 void header(const std::string& title, const std::string& note)
 {
+	if (g_ownHeading)
+		return;
 	uiCaption(title, note);
 }
 
@@ -262,7 +267,8 @@ void Session::updateWindows()
 	if (screen != SCR_MAP)
 	{
 		mapViewSet = false;
-		freeMapTiles();
+		if (!kOneScreen)                  // (the Vita keeps them: 100 MB free, and 0.3 s to read each)
+			freeMapTiles();
 		mapDoorTip = -1;
 		mapLocal = (w.current >= 0 && w.cells[w.current].interior) || mapLocalOutdoors;
 	}

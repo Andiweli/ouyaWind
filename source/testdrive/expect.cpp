@@ -1,6 +1,6 @@
 // EXPECT checks: compare a value with the case's, and the value parts (expect*.cpp) in order
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

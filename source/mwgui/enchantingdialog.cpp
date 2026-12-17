@@ -1,5 +1,8 @@
+#include <algorithm>
 // The enchanting screen: at an enchanter, or by the player's own hand
 #include <cmath>
+#include "mwgui/brand.hpp"
+#include "platform/pad.hpp"
 #include <functional>
 
 #include "mwgui/windowmanagerimp.hpp"
@@ -15,7 +18,7 @@ void Session::openEnchanting(int enchanter)
 	makeNameItem.clear();
 	enchantItem = enchantGem = -1;
 	enchantType = -1;
-	enchantPick = 0;
+	enchantPick = makePane = 0;
 	list2 = UiList();
 	std::vector<int> items, gems;
 	enchantChoices(items, gems);
@@ -73,6 +76,11 @@ void Session::drawEnchanting()
 		enchantItem = items.empty() ? -1 : items[0];
 	if (indexIn(gems, enchantGem) < 0)
 		enchantGem = gems.empty() ? -1 : gems[0];
+	if (wideScreen())
+	{
+		drawWideEnchanting(items, gems);
+		return;
+	}
 	int noFocus = -1;
 	// Choosing the item or the soul gem: the candidates' pictures in a grid, as the inventory shows them
 	if (enchantPick)
@@ -216,6 +224,179 @@ void Session::drawEnchanting()
 		playSound(-1, "Menu Click");
 		makeEffects.clear();
 		makeSel = -1;
+		makeName.clear();
+		makeNameItem.clear();
+		screen = enchanterRef >= 0 ? SCR_DIALOGUE : SCR_INVENTORY;
+	}
+}
+
+// The Vita's: the item, the soul and the way it is cast along the top (up from the lists), then the effects as spellmaking's
+void Session::drawWideEnchanting(const std::vector<int>& items, const std::vector<int>& gems)
+{
+	namespace B = Brand;
+	const UiInput first = uiIn();
+	const bool asking = makePick != 0, choosing = enchantPick != 0;
+	const Object* item = enchantItem >= 0 ? w.game.object(w.inventory[enchantItem].id) : nullptr;
+	const Object* gem = enchantGem >= 0 ? w.game.object(w.inventory[enchantGem].id) : nullptr;
+	const int soul = enchantGem >= 0 ? w.soulValue(w.inventory[enchantGem]) : 0, types = castTypesFor(item);
+	auto settle = [&] {
+		// Constant effects are on the wearer; strikes land on who's hit
+		for (auto& e : makeEffects)
+			e.range = enchantType == 3 ? 0 : enchantType == 1 && e.range == 0 ? 1 : e.range;
+	};
+	if (enchantType < 0 || !(types & (1 << enchantType)))
+		for (int t = 0; t < 4; t++)
+			if (types & (1 << t))
+			{
+				enchantType = t;
+				settle();
+				break;
+			}
+	syncEnchantName();
+	const EnchantCalc c = enchantCalc();
+	B::heading(item ? makeName : w.game.gmst("senchanting", "Enchanting"), enchanterRef >= 0 ? "Price " + std::to_string(c.price) + "    Gold " + std::to_string(w.itemCount("gold_001"))
+		: "Chance " + std::to_string(std::max(0, (int)c.chance)) + "%");
+	if (choosing)
+		uiBlock();
+	// ---- the three along the top
+	auto soulName = [&](const InventoryItem& it) {
+		for (auto& a : w.game.actors)
+			if (lower(a.id) == it.soul)
+				return a.name.str();
+		return it.soul;
+	};
+	static const char* kCastKeys[4] = { "sitemcastonce", "sitemcastwhenstrikes", "sitemcastwhenused", "sitemcastconstant" };
+	const std::string caption[3] = { "Item", w.game.gmstLabel("ssoulgem", "Soul"), "Cast" };
+	const std::string name[3] = { item ? item->name.str() : "Nothing to enchant", enchantGem >= 0 ? soulName(w.inventory[enchantGem]) + ", " + std::to_string(soul) : "No filled soul gem",
+		enchantType >= 0 ? w.game.gmstLabel(kCastKeys[enchantType], kCastNames[enchantType]) : "-" };
+	const std::string help[3] = { items.size() > 1 ? "Cross chooses another" : "", gems.size() > 1 ? "Cross chooses another" : "", enchantType >= 0 ? kCastHelp[enchantType] : "" };
+	const int icons[3] = { item ? item->iconIx : -1, gem ? gem->iconIx : -1, -1 };
+	const bool onSlots = makePane == 3 && !asking && !choosing;
+	if (onSlots)
+	{
+		if (uiIn().down & KEY_RIGHT) makeSlot = std::min(2, makeSlot + 1);
+		if (uiIn().down & KEY_LEFT) makeSlot = std::max(0, makeSlot - 1);
+	}
+	int open = -1;
+	for (int k = 0; k < 3; k++)
+	{
+		const float x = 24 + k * 306, y = 70, bw = 300;
+		const bool on = makePane == 3 && makeSlot == k;
+		uiRect(x, y, bw, 62, on ? B::fade(B::kBronze, 0.50f) : B::fade(B::kNight, 0.66f));
+		uiRect(x, y + 61, bw, 1, on ? B::kGold : B::fade(B::kBronze, 0.7f));
+		float tx = x + 12;
+		if (k < 2)
+		{
+			uiRect(x + 4, y + 4, 54, 54, C2D_Color32(30, 26, 21, 225));
+			uiIcon(icons[k], x + 7, y + 7, 48);
+			tx = x + 68;
+		}
+		std::string n = name[k];
+		while (n.size() > 4 && uiTextWidth(n, 0.68f) > x + bw - 8 - tx)
+			n = n.substr(0, n.size() - 4) + "...";
+		B::text(tx, y + 3, 0.54f, B::kAsh, caption[k]);
+		B::text(tx, y + 20, 0.68f, B::kBone, n);
+		B::text(tx, y + 42, 0.52f, B::kAsh, help[k]);
+		if (uiHit(x, y, bw, 62) && !asking && !choosing)
+			open = k, makePane = 3, makeSlot = k;
+	}
+	if (onSlots && (uiIn().down & KEY_A))
+		open = makeSlot;
+	if (onSlots && (uiIn().down & KEY_DOWN))
+		makePane = 0;
+	char line[128];
+	snprintf(line, sizeof(line), "Enchantment %.0f of %.0f", c.points, c.capacity);
+	B::text(24, 138, 0.64f, c.points > c.capacity ? C2D_Color32(240, 110, 90, 255) : B::kBone, line);
+	snprintf(line, sizeof(line), "Cast cost %d     Charge %d", enchantType == 3 ? 0 : (int)enchantCastCost(c.points), soul);
+	B::text(B::kW - 24, 138, 0.64f, B::kBone, line, 1);
+	// Ranges this cast type allows: constant self only, on strike touch / target
+	const int ranges = enchantType == 3 ? 1 : enchantType == 1 ? 6 : 7;
+	std::vector<SpellEffect> usable;
+	for (auto& e : knownEffects())
+	{
+		const SpellEffect n = newEffect(e, ranges);
+		const int f = effectFlags(e.effect);
+		if ((n.range == 0 && (f & 0x40) && (ranges & 1)) || (n.range == 1 && (f & 0x80) && (ranges & 2)) || (n.range == 2 && (f & 0x100) && (ranges & 4)))
+			usable.push_back(e);
+	}
+	bool above = false;
+	const int was = makePane;
+	if (makePane == 3 && !asking)
+		uiConsume(KEY_A | KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT);
+	wideEffects(usable, 4, ranges, 168, ENCH_ONCE + enchantType == ENCH_CONSTANT, !choosing, &above);
+	if (above)
+		makePane = 3;
+	const std::string make = enchanterRef >= 0 ? w.game.gmst("sbuy", "Buy") : "Enchant";
+	B::hints({ { B::CROSS, makePane == 3 ? "Choose" : makePane == 0 ? "Add" : makePane == 1 ? "Change" : "" }, { B::SQUARE, makePane == 1 || makePane == 2 ? "Remove" : "" },
+		{ B::TRIANGLE, makeEffects.empty() ? "" : make }, { B::CIRCLE, makePane == 2 ? w.game.gmst("sback", "Back") : w.game.gmst("sclose", "Close") } },
+		makePane == 2 ? "Hold R: ten at a time" : "Select: name it");
+	if (choosing)
+	{
+		// ---- the candidates, as the inventory shows them
+		uiRestore(first);
+		const std::vector<int>& from = enchantPick == 1 ? items : gems;
+		uiRect(0, 0, B::kW, B::kH, B::fade(B::kNight, 0.66f));
+		const float bw = 600, bh = 410, x = (B::kW - bw) / 2, y = 50;
+		uiRect(x, y, bw, bh, B::kNight);
+		uiFrame(x, y, bw, bh, "menu_thin_border", col::border);
+		B::text(B::kW / 2, y + 14, 0.86f, B::kBone, enchantPick == 1 ? "Choose the item to enchant" : "Choose a filled soul gem", 0);
+		std::vector<UiGridItem> cells;
+		std::vector<std::string> names;
+		for (int i : from)
+		{
+			const InventoryItem& it = w.inventory[i];
+			const Object* o = w.game.object(it.id);
+			cells.push_back({ o ? o->iconIx : -1, it.count, 0, o ? o->name.str() : it.id });
+			names.push_back(enchantPick == 2 ? soulName(it) + ", " + std::to_string(w.soulValue(it)) : o ? o->name.str() : it.id);
+		}
+		const int pick = B::grid(craftGrid, x + 20, y + 54, 560, 300, 70, cells, true);
+		if (craftGrid.selected >= 0 && craftGrid.selected < (int)names.size())
+			B::text(B::kW / 2, y + 368, 0.76f, B::kGold, names[craftGrid.selected], 0);
+		B::hints({ { B::CROSS, "Choose" }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
+		if (pick >= 0 && pick < (int)from.size())
+			(enchantPick == 1 ? enchantItem : enchantGem) = from[pick];
+		if (pick >= 0 || (uiIn().down & KEY_B))
+		{
+			enchantPick = 0;
+			playSound(-1, "Menu Click");
+		}
+		return;
+	}
+	if (asking)
+		return;
+	if (open == 2 && types)
+	{
+		for (int k = 1; k <= 4; k++)
+			if (types & (1 << ((enchantType + k) % 4)))
+			{
+				enchantType = (enchantType + k) % 4;
+				break;
+			}
+		settle();
+		playSound(-1, "Menu Click");
+	}
+	else if ((open == 0 && !items.empty()) || (open == 1 && !gems.empty()))
+	{
+		enchantPick = open + 1;
+		craftGrid = UiGrid();
+		const std::vector<int>& from = open == 0 ? items : gems;
+		for (size_t k = 0; k < from.size(); k++)
+			if (from[k] == (open == 0 ? enchantItem : enchantGem))
+				craftGrid.selected = (int)k;
+		playSound(-1, "Menu Click");
+	}
+	else if (first.down & KEY_SELECT)
+		wantText = TEXT_MAKENAME;
+	else if ((first.down & KEY_X) && !makeEffects.empty())
+		enchantConfirm();
+	else if ((first.down & KEY_B) && was == 2)
+		makePane = 1;
+	else if (first.down & KEY_B)
+	{
+		playSound(-1, "Menu Click");
+		makeEffects.clear();
+		makeSel = -1;
+		makePane = 0;
 		makeName.clear();
 		makeNameItem.clear();
 		screen = enchanterRef >= 0 ? SCR_DIALOGUE : SCR_INVENTORY;

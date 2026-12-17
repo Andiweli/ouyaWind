@@ -25,7 +25,7 @@ from mwfiles import cell_refs, load_db, read_game
 from questcheck import JOURNAL_SET
 
 ROOT = Path(__file__).resolve().parents[2]
-LOG = Path(require("MW3DS_EMU_DIR", "the Azahar folder")) / "user" / "sdmc" / "3ds" / "mw3ds" / "log.txt"
+LOG = Path(require("VITAWIND_EMU_DIR", "the Azahar folder")) / "user" / "sdmc" / "data" / "vitawind" / "log.txt"
 OPS = {"0": "=", "1": "!=", "2": ">", "3": ">=", "4": "<", "5": "<="}
 
 

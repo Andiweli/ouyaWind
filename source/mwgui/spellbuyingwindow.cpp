@@ -1,5 +1,7 @@
 // Buying spells from an NPC
 #include <cmath>
+#include "mwgui/brand.hpp"
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 #include "components/debug/debuglog.hpp"
@@ -36,6 +38,7 @@ void Session::drawSpells()
 	int gold = w.itemCount("gold_001");
 	header(w.game.gmst("sspells", "Spells") + " - " + def.name, "Gold: " + std::to_string(gold));
 	std::vector<std::string> known = knownSpells(), ids, rows;
+	std::vector<Brand::Row> wide;
 	std::vector<int> icons;
 	for (auto& id : def.spells)
 	{
@@ -56,6 +59,20 @@ void Session::drawSpells()
 		rows.push_back(it->second.name + "   " + std::to_string(price) + "g");
 		auto me = it->second.effects.empty() ? w.game.magicEffects.end() : w.game.magicEffects.find(it->second.effects[0].effect);
 		icons.push_back(me != w.game.magicEffects.end() ? me->second.iconIx : -1);
+		wide.push_back({ it->second.name, std::to_string(price) + " gold", icons.back(), false, price > gold });
+	}
+	if (wideScreen())
+	{
+		const int on = list2.selected < (int)ids.size() ? list2.selected : -1;
+		if (on >= 0)
+			spellTip(w.game.spells[ids[on]]);
+		const int did = wideService(w.game.gmst("sspells", "Spells") + ", " + def.name, "Gold: " + std::to_string(gold), wide, w.game.gmst("sbuy", "Buy"),
+			"Nothing you don't already know", on >= 0 ? icons[on] : -1);
+		if (did == 0)
+			buySpell(barterRef, ids[list2.selected]);
+		else if (did == 1)
+			barterRef = -1, screen = SCR_DIALOGUE;
+		return;
 	}
 	if (rows.empty())
 		uiTextCentered(160, 100, 0.5f, col::textDim, "Nothing you don't already know");

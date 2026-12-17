@@ -11,6 +11,9 @@ struct SoundState
 	float waterNext = 0.0f;           // ... when the shore around the player is sampled next (w.time)
 	float listener[4] = {};           // x, y, z, yaw of the camera for 3D sound
 	int uiVoiceChannel = -1;          // voice lines not tied to an actor (class questions)
+	// Lines said whose sound was still on its way from the card (Session::settleVoices)
+	struct LateLine { int ref; std::string file, text; float at; };
+	std::vector<LateLine> lateLines;
 	// Where each actor's animation was last frame, for its sound keys (updateAnimationSounds): ref -> group, time, frame
 	struct AnimSoundAt { int group; float time; u32 frame; };
 	std::unordered_map<int, AnimSoundAt> animSoundAt;

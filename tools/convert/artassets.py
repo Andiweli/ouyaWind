@@ -11,7 +11,7 @@ before game.json is read. Rain and ash particles' pictures go to art/weather/<na
 (weather_art; Bloodmoon's snow and blizzard too when its archive is there).
 
 Usage (the weather pictures alone, into data converted already):
-    MW3DS_OUT=out/tb python tools/convert/artassets.py --weather
+    VITAWIND_OUT=out/tb python tools/convert/artassets.py --weather
 """
 import io
 import re
@@ -293,12 +293,12 @@ if __name__ == "__main__":
     import argparse
     from mwfiles import Archives
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--weather", action="store_true", help="write the weather pictures (art/weather) into MW3DS_OUT")
-    ap.add_argument("--bloodmoon", action="store_true", help="with Bloodmoon's snow and blizzard (or MW3DS_BLOODMOON=1)")
+    ap.add_argument("--weather", action="store_true", help="write the weather pictures (art/weather) into VITAWIND_OUT")
+    ap.add_argument("--bloodmoon", action="store_true", help="with Bloodmoon's snow and blizzard (or VITAWIND_BLOODMOON=1)")
     args = ap.parse_args()
     if args.bloodmoon:
         import os
-        os.environ["MW3DS_BLOODMOON"] = "1"
+        os.environ["VITAWIND_BLOODMOON"] = "1"
     if args.weather:
         weather_art(Archives())
         print(f"wrote {OUT / 'art' / 'weather'}")

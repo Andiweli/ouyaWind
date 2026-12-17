@@ -1,5 +1,6 @@
 // The level-up screen: three attributes and their multipliers
 #include <algorithm>
+#include "platform/pad.hpp"
 #include <cmath>
 #include <cstdio>
 
@@ -12,6 +13,21 @@ void Session::drawLevelUp()
 {
 	PlayerStats& s = w.stats;
 	const UiInput& in = uiIn();
+	const bool wide = wideScreen();
+	int open = 0;
+	for (int i = 0; i < 8; i++)
+		open += s.attributes[i] < 100;
+	size_t need = open < 3 ? open : 3;
+	int toggle = -1;
+	if (wide)
+	{
+		levelToggle = -1;
+		levelCursor = std::min(levelCursor, 7);
+		drawWideLevelUp(need);
+		toggle = levelToggle;
+	}
+	else
+	{
 	int next = s.level + 1;
 	uiCaption(w.game.gmst("slevelup", "Level Up"), w.game.gmst("slevel", "Level") + " " + std::to_string(next));
 	auto words = w.game.levelUpText.find("level" + std::to_string(next));
@@ -33,11 +49,6 @@ void Session::drawLevelUp()
 	else
 		uiTextBox(scroll, 6, 26, 308, 64, text, 0.4f);
 
-	int open = 0;
-	for (int i = 0; i < 8; i++)
-		open += s.attributes[i] < 100;
-	size_t need = open < 3 ? open : 3;
-
 	// D-pad: two columns of four, the OK button below them
 	if (in.down & KEY_DOWN)
 		levelCursor = levelCursor == 8 || levelCursor % 4 == 3 ? 8 : levelCursor + 1;
@@ -45,7 +56,6 @@ void Session::drawLevelUp()
 		levelCursor = levelCursor == 8 ? 3 : levelCursor % 4 == 0 ? levelCursor : levelCursor - 1;
 	if ((in.down & (KEY_LEFT | KEY_RIGHT)) && levelCursor < 8)
 		levelCursor = (levelCursor + 4) % 8;
-	int toggle = -1;
 	if ((in.down & KEY_A) && levelCursor < 8)
 		toggle = levelCursor;
 	for (int i = 0; i < 8; i++)
@@ -69,6 +79,7 @@ void Session::drawLevelUp()
 			levelCursor = i;
 		}
 	}
+	}
 	if (toggle >= 0 && s.attributes[toggle] < 100)
 	{
 		// Picking a fourth replaces the last one picked (OpenMW's rule)
@@ -81,7 +92,7 @@ void Session::drawLevelUp()
 			levelPicks.back() = toggle;
 		playSound(-1, "Menu Click");
 	}
-	if (uiButton(110, 206, 100, 30, w.game.gmst("sok", "OK"), levelCursor == 8, levelPicks.size() == need))
+	if (wide ? (in.down & KEY_X) && levelPicks.size() == need : uiButton(110, 206, 100, 30, w.game.gmst("sok", "OK"), levelCursor == 8, levelPicks.size() == need))
 	{
 		applyLevelUp();
 		closeScreen();

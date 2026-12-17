@@ -1,6 +1,6 @@
 // EXPECT values: gyroscope and sticks
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

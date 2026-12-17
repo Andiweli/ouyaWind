@@ -1,6 +1,9 @@
+#include <algorithm>
 // Spellmaking at a spellmaker: effects the player's spells have, put together into a new spell
 // (Morrowind's cost as OpenMW has it). The effect editor is shared with enchanting.
 #include <cmath>
+#include "mwgui/brand.hpp"
+#include "platform/pad.hpp"
 #include <functional>
 
 #include "components/debug/debuglog.hpp"
@@ -244,6 +247,11 @@ void Session::drawSpellmaking()
 	int gold = w.itemCount("gold_001");
 	header(w.game.gmst("sspellmakingmenutitle", "Spellmaking"), "Gold " + std::to_string(gold));
 	std::vector<SpellEffect> known = knownEffects();
+	if (wideScreen())
+	{
+		drawWideSpellmaking(known);
+		return;
+	}
 	std::vector<std::string> rows;
 	std::vector<int> icons;
 	for (auto& e : known)
@@ -333,7 +341,7 @@ bool Session::spellmakeConfirm()
 		key += std::to_string(e.effect) + "_" + std::to_string(e.skill) + "_" + std::to_string(e.attribute) + "_"
 			+ std::to_string(e.min) + "_" + std::to_string(e.max) + "_" + std::to_string(e.duration) + "_"
 			+ std::to_string(e.range) + "_";
-	sp.id = "mw3ds_spell_" + std::to_string(std::hash<std::string>()(key) % 1000000);
+	sp.id = "vwind_spell_" + std::to_string(std::hash<std::string>()(key) % 1000000);
 	if (!w.game.spells.count(sp.id))
 	{
 		w.game.spells[sp.id] = sp;
@@ -351,4 +359,241 @@ bool Session::spellmakeConfirm()
 	makeSel = -1;
 	makeName.clear();
 	return true;
+}
+
+// ---- the Vita's: the effects known at the left, those put together at the right with the selected one's numbers under them
+void Session::wideEffects(const std::vector<SpellEffect>& known, size_t most, int ranges, float top, bool constant, bool keys, bool* above)
+{
+	namespace B = Brand;
+	std::vector<SpellEffect>& fx = makeEffects;
+	int& sel = makeSel;
+	const UiInput kept = uiIn();
+	if (makePick || !keys)
+		uiBlock();
+	const UiInput& in = uiIn();
+	const bool enabled = keys && !makePick;
+	if (fx.empty() && (makePane == 1 || makePane == 2))
+		makePane = 0;
+	const float x = 24, lw = 340, rx = 390, rw = B::kW - 24 - rx, rh = 29;
+	// the D-pad from one to the other
+	if (enabled && makePane == 0 && (in.down & KEY_RIGHT) && !fx.empty())
+	{
+		makePane = 1;
+		uiConsume(KEY_RIGHT);
+	}
+	else if (enabled && makePane == 1 && (in.down & KEY_LEFT))
+	{
+		makePane = 0;
+		uiConsume(KEY_LEFT);
+	}
+	if (in.tapped && in.tapY > top && in.tapY < B::kFoot)
+		makePane = in.tapX < rx - 10 ? 0 : 1;
+	auto icon = [&](int effect) {
+		auto me = w.game.magicEffects.find(effect);
+		return me != w.game.magicEffects.end() ? me->second.iconIx : -1;
+	};
+	B::text(x, top, 0.66f, makePane == 0 ? B::kGold : B::kAsh, "Effects you know");
+	std::vector<B::Row> rows;
+	for (auto& e : known)
+		rows.push_back({ effectLabel(e.effect, e.skill, e.attribute), "", icon(e.effect) });
+	const int add = B::rows(list2, x, top + 26, lw, B::kFoot - top - 26, 36, rows, enabled && makePane == 0, above);
+	if (rows.empty())
+		B::text(x + lw / 2, top + 90, 0.70f, B::kAsh, "None that can be used here", 0);
+	if (add >= 0 && fx.size() < most)
+	{
+		fx.push_back(newEffect(known[add], ranges));
+		sel = (int)fx.size() - 1;
+		askEffectTarget();
+		playSound(-1, "Menu Click");
+		uiBlock();
+	}
+	// ---- those put together
+	B::text(rx, top, 0.66f, makePane ? B::kGold : B::kAsh, "Put together  " + std::to_string(fx.size()) + " / " + std::to_string(most));
+	std::vector<B::Row> made;
+	for (auto& e : fx)
+	{
+		const int flags = effectFlags(e.effect);
+		std::string n;
+		if (!(flags & MEF_NO_MAGNITUDE))
+			n += std::to_string(e.min) + (e.max != e.min ? " to " + std::to_string(e.max) : "") + " pts  ";
+		if (!(flags & MEF_NO_DURATION) && !constant)
+			n += std::to_string(e.duration) + " s  ";
+		made.push_back({ effectLabel(e.effect, e.skill, e.attribute), n + kRangeNames[e.range], icon(e.effect) });
+	}
+	const float eh = most * rh;
+	makeList.selected = std::max(0, sel);
+	if (made.empty())
+		B::text(rx + rw / 2, top + 60, 0.70f, B::kAsh, "Choose an effect at the left", 0);
+	else
+	{
+		const bool atEnd = enabled && makePane == 1 && (in.down & KEY_DOWN) && makeList.selected == (int)made.size() - 1;
+		const int edit = B::rows(makeList, rx, top + 26, rw, eh, rh, made, enabled && makePane == 1, above);
+		sel = makeList.selected;
+		if (edit >= 0 || atEnd)
+		{
+			makePane = 2;
+			makeLine = 0;
+			uiConsume(KEY_A | KEY_DOWN);
+		}
+	}
+	// ---- the selected one's numbers
+	if (sel >= 0 && sel < (int)fx.size())
+	{
+		SpellEffect& e = fx[sel];
+		const int flags = effectFlags(e.effect);
+		static const char* kRangeKeys[3] = { "srangeself", "srangetouch", "srangetarget" };
+		enum { RANGE, MIN, MAX, DURATION, WHICH };
+		struct Line { int what; std::string name, value; };
+		std::vector<Line> lines;
+		if (flags & 0x3)
+			lines.push_back({ WHICH, flags & 0x1 ? "Skill" : "Attribute", flags & 0x1 ? skillName(w, std::max(0, e.skill)) : attrName(w, std::max(0, e.attribute)) });
+		lines.push_back({ RANGE, w.game.gmstLabel("srange", "Range"), w.game.gmstLabel(kRangeKeys[e.range], kRangeNames[e.range]) });
+		if (!(flags & MEF_NO_MAGNITUDE))
+		{
+			lines.push_back({ MIN, "At least", std::to_string(e.min) });
+			lines.push_back({ MAX, "At most", std::to_string(e.max) });
+		}
+		if (!(flags & MEF_NO_DURATION) && !constant)
+			lines.push_back({ DURATION, "Seconds", std::to_string(e.duration) });
+		const float ly = top + 26 + eh + 8;
+		uiRect(rx, ly - 4, rw, 1, B::fade(B::kBronze, 0.7f));
+		const bool here = enabled && makePane == 2;
+		const int n = (int)lines.size();
+		makeLine = std::max(0, std::min(makeLine, n - 1));
+		if (here && (in.down & KEY_DOWN))
+			makeLine = std::min(n - 1, makeLine + 1);
+		if (here && (in.down & KEY_UP))
+		{
+			if (makeLine == 0)
+				makePane = 1;
+			else
+				makeLine--;
+		}
+		for (int i = 0; i < n; i++)
+		{
+			const float y = ly + i * rh, vx = rx + rw - 130, my = y + rh / 2 - 1;
+			const bool on = here && i == makeLine;
+			if (on)
+				uiRect(rx, y, rw, rh - 2, B::fade(B::kBronze, 0.55f));
+			B::text(rx + 14, y + 4, 0.70f, on ? B::kBone : B::kGold, lines[i].name);
+			B::text(vx, y + 4, 0.70f, B::kBone, lines[i].value, 0);
+			const u32 ac = on ? B::kGold : B::fade(B::kAsh, 0.5f);
+			C2D_DrawTriangle(vx - 106, my, ac, vx - 96, my - 7, ac, vx - 96, my + 7, ac, 0.5f);
+			C2D_DrawTriangle(vx + 106, my, ac, vx + 96, my + 7, ac, vx + 96, my - 7, ac, 0.5f);
+			const bool less = uiHit(vx - 126, y, 60, rh), more = uiHit(vx + 66, y, 60, rh);
+			int d = (on && (in.down & KEY_RIGHT)) || more ? 1 : (on && (in.down & KEY_LEFT)) || less ? -1 : 0;
+			if (on && (in.down & KEY_A) && (lines[i].what == WHICH || lines[i].what == RANGE))
+				d = 1;
+			if (!d)
+				continue;
+			if (less || more)
+				makePane = 2, makeLine = i;
+			const int step = in.held & KEY_R ? 10 : 1;
+			switch (lines[i].what)
+			{
+			case WHICH:
+				makePick = flags & 0x1 ? 1 : 2;
+				makePickList = UiList();
+				uiBlock();
+				break;
+			case RANGE:
+				for (int k = 1; k <= 3; k++)
+				{
+					const int r = (e.range + (d > 0 ? k : 3 - k)) % 3, bit = r == 0 ? MEF_SELF : r == 1 ? MEF_TOUCH : MEF_TARGET;
+					if ((flags & bit) && (ranges & (1 << r)))
+					{
+						e.range = r;
+						break;
+					}
+				}
+				break;
+			case MIN: e.min = std::max(1, std::min(100, e.min + d * step)); e.max = std::max(e.max, e.min); break;
+			case MAX: e.max = std::max(1, std::min(100, e.max + d * step)); e.min = std::min(e.min, e.max); break;
+			case DURATION: e.duration = std::max(1, std::min(300, e.duration + d * step)); break;
+			}
+			playSound(-1, "Menu Click");
+		}
+		if (enabled && makePane > 0 && makePane < 3 && (in.down & KEY_Y))
+		{
+			fx.erase(fx.begin() + sel);
+			sel = fx.empty() ? -1 : std::min(sel, (int)fx.size() - 1);
+			makePane = fx.empty() ? 0 : 1;
+			playSound(-1, "Menu Click");
+		}
+	}
+	// ---- which skill or attribute, asked as such an effect is added
+	if (makePick && sel >= 0 && sel < (int)fx.size())
+	{
+		if (keys)
+			uiRestore(kept);
+		uiRect(0, 0, B::kW, B::kH, B::fade(B::kNight, 0.66f));
+		const float bw = 420, bx = (B::kW - bw) / 2;
+		uiRect(bx, 40, bw, B::kH - 100, B::kNight);
+		uiFrame(bx, 40, bw, B::kH - 100, "menu_thin_border", col::border);
+		B::text(B::kW / 2, 52, 0.86f, B::kBone, makePick == 1 ? w.game.gmstLabel("schooseskill", "Which skill?") : w.game.gmstLabel("schooseattribute", "Which attribute?"), 0);
+		std::vector<B::Row> all;
+		for (int k = 0; k < (makePick == 1 ? 27 : 8); k++)
+			all.push_back({ makePick == 1 ? skillName(w, k) : attrName(w, k) });
+		// (not on the press that asked)
+		const int pick = B::rows(makePickList, bx + 10, 90, bw - 24, B::kH - 160, 38, all, keys && add < 0);
+		if (pick >= 0)
+		{
+			(makePick == 1 ? fx[sel].skill : fx[sel].attribute) = pick;
+			makePick = 0;
+			playSound(-1, "Menu Click");
+		}
+		else if (uiIn().down & KEY_B)
+		{
+			fx.erase(fx.begin() + sel);
+			sel = fx.empty() ? -1 : (int)fx.size() - 1;
+			makePick = 0;
+		}
+		uiBlock();
+	}
+	else
+		makePick = 0;
+}
+
+void Session::drawWideSpellmaking(const std::vector<SpellEffect>& known)
+{
+	namespace B = Brand;
+	const UiInput first = uiIn();
+	const bool asking = makePick != 0;
+	float cost = 0.0f;
+	const int price = spellmakePrice(&cost), gold = w.itemCount("gold_001");
+	SpellDef made;
+	made.type = 0;
+	made.cost = (int)roundf(cost);
+	made.effects = makeEffects;
+	B::heading(makeName.empty() ? w.game.gmst("sspellmakingmenutitle", "Spellmaking") : makeName,
+		(makeEffects.empty() ? "" : "Magicka " + std::to_string((int)roundf(cost)) + "    Chance " + std::to_string(std::max(0, castChance(made))) + "%    Price "
+			+ std::to_string(price) + "    ") + "Gold " + std::to_string(gold));
+	const int was = makePane;
+	wideEffects(known, 8, 7, 72, false, true, nullptr);
+	B::hints({ { B::CROSS, asking || makePane == 0 ? "Add" : makePane == 1 ? "Change" : "" }, { B::SQUARE, makePane ? "Remove" : "" },
+		{ B::TRIANGLE, makeEffects.empty() ? "" : w.game.gmst("sbuy", "Buy") }, { B::CIRCLE, makePane == 2 ? w.game.gmst("sback", "Back") : w.game.gmst("sclose", "Close") } },
+		makePane == 2 ? "Hold R: ten at a time" : "Select: name it");
+	if (asking)
+		return;
+	if (first.down & KEY_SELECT)
+		wantText = TEXT_MAKENAME;
+	else if ((first.down & KEY_X) && !makeEffects.empty())
+	{
+		// (one without a name asks for it first)
+		if (makeName.empty())
+			wantText = TEXT_MAKENAME;
+		else
+			spellmakeConfirm();
+	}
+	else if ((first.down & KEY_B) && was == 2)
+		makePane = 1;
+	else if (first.down & KEY_B)
+	{
+		playSound(-1, "Menu Click");
+		makeEffects.clear();
+		makeSel = -1;
+		makePane = 0;
+		makeName.clear();
+		screen = SCR_DIALOGUE;
+	}
 }

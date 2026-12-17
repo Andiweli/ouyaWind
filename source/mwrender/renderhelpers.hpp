@@ -103,6 +103,8 @@ static inline void setUvOffset(float u, float v)
 static inline void setTint(const float t[3])
 {
 	C3D_FVUnifSet(GPU_VERTEX_SHADER, g_gpu.uTint, t[0], t[1], t[2], 1.0f);
+	for (int k = 0; k < 3; k++)
+		g_gpu.tintNow[k] = t[k];
 }
 
 // The world's tint: the hour's outdoors, none indoors

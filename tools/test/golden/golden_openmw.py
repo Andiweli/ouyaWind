@@ -11,9 +11,9 @@ Autocalc flag has all of its stats worked out from its race, class and level: th
 (tools/convert/npcstats.py) has to agree with.
 golden_compare.py then sets the answers beside what the converter wrote.
 
-OpenMW runs from build/openmw-0.51 (the same unpacked release tools/test/sidebyside.py uses; MW3DS_OPENMW names
+OpenMW runs from build/openmw-0.51 (the same unpacked release tools/test/sidebyside.py uses; VITAWIND_OPENMW names
 another) with its own config and log in build/golden/openmw, never the user's. It reads the Morrowind folder from .env
-(MW3DS_MORROWIND_DIR) and loads Morrowind.esm, with --tribunal / --bloodmoon Tribunal.esm and Bloodmoon.esm after it
+(VITAWIND_MORROWIND_DIR) and loads Morrowind.esm, with --tribunal / --bloodmoon Tribunal.esm and Bloodmoon.esm after it
 (the converters' load order). The answers are derived from the game's data, so they stay under
 build/ (git-ignored): never commit them.
 """
@@ -31,18 +31,18 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 import mwtools  # noqa: E402
 
-OPENMW = Path(os.environ.get("MW3DS_OPENMW") or ROOT / "build" / "openmw-0.51")
+OPENMW = Path(os.environ.get("VITAWIND_OPENMW") or ROOT / "build" / "openmw-0.51")
 WORK = ROOT / "build" / "golden" / "openmw"
 MOD = Path(__file__).resolve().parent / "mod"
-TAG = "MW3DS-GOLDEN"
+TAG = "VITAWIND-GOLDEN"
 # The add-ons, in load order, each by the converters' switch (tools/convert/mwfiles.py)
-ADDONS = (("tribunal", "MW3DS_TRIBUNAL", "Tribunal"), ("bloodmoon", "MW3DS_BLOODMOON", "Bloodmoon"))
+ADDONS = (("tribunal", "VITAWIND_TRIBUNAL", "Tribunal"), ("bloodmoon", "VITAWIND_BLOODMOON", "Bloodmoon"))
 
 
 def addon_args(ap):
     """--tribunal / --bloodmoon, as the converters take them."""
-    ap.add_argument("--tribunal", action="store_true", help="with the Tribunal add-on (or MW3DS_TRIBUNAL=1)")
-    ap.add_argument("--bloodmoon", action="store_true", help="with the Bloodmoon add-on (or MW3DS_BLOODMOON=1)")
+    ap.add_argument("--tribunal", action="store_true", help="with the Tribunal add-on (or VITAWIND_TRIBUNAL=1)")
+    ap.add_argument("--bloodmoon", action="store_true", help="with the Bloodmoon add-on (or VITAWIND_BLOODMOON=1)")
 
 
 def set_addons(args):
@@ -84,7 +84,7 @@ def gmst_names():
 
 def write_setup():
     """build/golden/openmw: openmw.cfg, settings.cfg and a copy of the Lua mod. Returns the user-data folder."""
-    mw = Path(mwtools.get_env("MW3DS_MORROWIND_DIR", "the Morrowind install"))
+    mw = Path(mwtools.get_env("VITAWIND_MORROWIND_DIR", "the Morrowind install"))
     data_files = mw / "Data Files"
     if not (data_files / "Morrowind.esm").exists():
         sys.exit(f"golden: no Morrowind.esm in {data_files}")
@@ -99,7 +99,7 @@ def write_setup():
     # the numeric game settings the engine reads (gmstf in its source): OpenMW prints its value of each
     names = sorted(gmst_names())
     lua = ["return {"] + [f'\t"{n}",' for n in names] + ["}", ""]
-    (data / "scripts" / "mw3ds_golden" / "gmst_names.lua").write_text("\n".join(lua))
+    (data / "scripts" / "vwind_golden" / "gmst_names.lua").write_text("\n".join(lua))
     user = WORK / "user"
     user.mkdir(parents=True, exist_ok=True)
     # (--replace=config leaves out the install's own openmw.cfg; its fallback= lines, the Morrowind.ini values OpenMW
@@ -113,7 +113,7 @@ def write_setup():
         f"data={q(data)}",
         "fallback-archive=Morrowind.bsa"] + [f"fallback-archive={a}.bsa" for a in addons()] + [
         "content=Morrowind.esm"] + [f"content={a}.esm" for a in addons()] + [
-        "content=mw3ds_golden.omwscripts",
+        "content=vwind_golden.omwscripts",
         f"user-data={q(user)}"] + fallbacks + [""]))
     (WORK / "settings.cfg").write_text("\n".join([
         "# Written by tools/test/golden/golden_openmw.py",

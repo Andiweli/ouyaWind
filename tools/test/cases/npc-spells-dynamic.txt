@@ -10,7 +10,7 @@
 12 0 0 0 0 WALKTO:ajira
 # Paralyze 10 s: she drops and can't move
 0.1 0 0 0 0 ADDEFFECT:45:1:1:10:2:-+MAKESPELL:para+SETMAGICKA:2000
-3 0 0 0 0 CASTAT:ajira:mw3ds_test_para
+3 0 0 0 0 CASTAT:ajira:vwind_test_para
 0.1 0 0 0 0 EXPECT:refeffect:ajira,45:gt:0+EXPECT:refknock:ajira:gt:0
 # Damage Health 20
 0.1 0 0 0 0 SNAP:refhealth:ajira
@@ -18,7 +18,7 @@
 0.1 0 0 0 0 SNAP:conval
 0.3 0 0 0 0 SCREEN:none
 0.1 0 0 0 0 ADDEFFECT:23:20:20:0:2:-+MAKESPELL:hp+SETMAGICKA:2000
-3 0 0 0 0 CASTAT:ajira:mw3ds_test_hp
+3 0 0 0 0 CASTAT:ajira:vwind_test_hp
 2 0 0 0 0 SCREEN:console+CON:ajira->GetHealth
 0.1 0 0 0 0 EXPECT:conval:lt:@+EXPECT:refhealth:ajira:lt:@
 0.3 0 0 0 0 SCREEN:none
@@ -27,7 +27,7 @@
 0.1 0 0 0 0 SNAP:conval
 0.3 0 0 0 0 SCREEN:none
 0.1 0 0 0 0 ADDEFFECT:24:20:20:0:2:-+MAKESPELL:mp+SETMAGICKA:2000
-3 0 0 0 0 CASTAT:ajira:mw3ds_test_mp
+3 0 0 0 0 CASTAT:ajira:vwind_test_mp
 2 0 0 0 0 SCREEN:console+CON:ajira->GetMagicka
 0.1 0 0 0 0 EXPECT:conval:lt:@
 0.3 0 0 0 0 SCREEN:none
@@ -36,7 +36,7 @@
 0.1 0 0 0 0 SNAP:conval
 0.3 0 0 0 0 SCREEN:none
 0.1 0 0 0 0 ADDEFFECT:25:40:40:0:2:-+MAKESPELL:fat+SETMAGICKA:2000
-3 0 0 0 0 CASTAT:ajira:mw3ds_test_fat
+3 0 0 0 0 CASTAT:ajira:vwind_test_fat
 2 0 0 0 0 SCREEN:console+CON:ajira->GetFatigue
 0.1 0 0 0 0 EXPECT:conval:lt:@
 0.3 0 0 0 0 SCREEN:none

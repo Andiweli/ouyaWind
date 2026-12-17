@@ -28,10 +28,10 @@
 
 #include <optional>
 
-extern bool g_testFailed;           // a drive or expect FAIL happened (MW3DS_FAILFAST=1: the run stops at the first)
+extern bool g_testFailed;           // a drive or expect FAIL happened (VITAWIND_FAILFAST=1: the run stops at the first)
 #include <string>
 #include <vector>
-#include <3ds/types.h>
+#include "platform/sys.hpp"
 #include "mwworld/player.hpp"
 
 class Session;

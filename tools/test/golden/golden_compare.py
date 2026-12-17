@@ -2,10 +2,10 @@
 
     python tools/test/golden/golden_compare.py actors [--data out/world] [--golden build/golden/openmw-actors.json]
                                                       [--examples 5] [--field attributes,skills,...] [--esm]
-    python tools/test/golden/golden_compare.py spells [--log build/native-golden/sd/3ds/mw3ds/log.txt]
+    python tools/test/golden/golden_compare.py spells [--log build/native-golden/sd/data/vitawind/log.txt]
     python tools/test/golden/golden_compare.py effects | items | alchemy | signs [--data out/world]
     python tools/test/golden/golden_compare.py equipment | factions | gmst | magic | world [--data out/world]
-    python tools/test/golden/golden_compare.py leveled | cspells | cells [--log build/native-golden/sd/3ds/mw3ds/log.txt]
+    python tools/test/golden/golden_compare.py leveled | cspells | cells [--log build/native-golden/sd/data/vitawind/log.txt]
 
 effects: each magic effect's school, base cost and flags beside the data's (build_game.py hardcoded_flags).
 items: weapons, armor, clothing, books, lights, tools, apparatus, misc items, potions, ingredients and containers: their
@@ -848,7 +848,7 @@ def compare_cells(golden, log, args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("topic", choices=["actors", "spells", "effects", "items", "leveled", "cspells", "alchemy", "signs", "equipment", "factions", "gmst", "cells", "magic", "world"])
-    ap.add_argument("--log", default=str(ROOT / "build" / "native-golden" / "sd" / "3ds" / "mw3ds" / "log.txt"),
+    ap.add_argument("--log", default=str(ROOT / "build" / "native-golden" / "sd" / "data" / "vitawind" / "log.txt"),
                     help="spells: the native run's log with the DUMPSPELLS lines")
     ap.add_argument("--data", default="", help="the converted data folder (default: out/world; with the add-ons "
                     "out/data-tribunal-bloodmoon, as the CIA build names it)")

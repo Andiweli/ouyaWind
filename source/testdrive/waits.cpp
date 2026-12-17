@@ -1,6 +1,6 @@
 // Driver steps that wait for something: UNSEEN, UNTIL, LOOTWAIT, TALKWAIT, DOORWAIT, TAKE, SEARCH
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

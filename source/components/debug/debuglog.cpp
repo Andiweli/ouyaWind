@@ -1,7 +1,8 @@
 #include "components/debug/debuglog.hpp"
+#include "platform/gpumem.hpp"
 #include "platform/memstat.hpp"
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -15,12 +16,58 @@
 #include <unistd.h>
 
 static FILE* s_log;
-// Each write to the card costs about 12 ms on hardware (a 25-minute log: 12 ms between two lines with nothing between
-// them, three lines a second), so in play the lines gather here and the main thread writes them every 2 s
+// A write to the card costs 12 to 25 ms on hardware, more than a frame: in play the lines gather in memory (s_pending) and
+// a thread of its own writes them twice a second
 // (logBuffered); a stall the watchdog sees, a crash and the quit write them at once
 static char s_logBuf[16 * 1024];
 static bool s_buffered = false;
-static u64 s_flushedAt = 0;
+static const size_t kPending = 48 * 1024;
+static char s_pending[2][kPending];              // the lines since the last write: one filled while the other is written
+static size_t s_pendingSize = 0;
+static int s_pendingAt = 0;
+static SysLock s_pendingLock = {}, s_writeLock = {};
+static SysThread* s_writer = nullptr;
+static SysEvent s_writerStop;
+
+// The gathered lines to the card, in order (any thread; the one that writes holds no lock a logf waits for)
+static void writePending()
+{
+	SysLockGuard<SysLock> w(&s_writeLock);
+	sysLock(&s_pendingLock);
+	const char* from = s_pending[s_pendingAt];
+	size_t n = s_pendingSize;
+	s_pendingAt ^= 1;
+	s_pendingSize = 0;
+	sysUnlock(&s_pendingLock);
+	if (n && s_log)
+	{
+		fwrite(from, 1, n, s_log);
+		fflush(s_log);
+	}
+}
+
+static void writerThread(void*)
+{
+	while (!sysEventWait(&s_writerStop, 500000000LL))
+		writePending();
+}
+
+static void gather(const char* line)
+{
+	const size_t n = strlen(line);
+	sysLock(&s_pendingLock);
+	const bool full = s_pendingSize + n > kPending;
+	sysUnlock(&s_pendingLock);
+	if (full)
+		writePending();          // (a burst faster than the card: this thread pays for it)
+	sysLock(&s_pendingLock);
+	if (s_pendingSize + n <= kPending)
+	{
+		memcpy(s_pending[s_pendingAt] + s_pendingSize, line, n);
+		s_pendingSize += n;
+	}
+	sysUnlock(&s_pendingLock);
+}
 static volatile size_t s_failedSize = 0;        // the last `new` that found no room (operator new below)
 static void* volatile s_failedSite = nullptr;
 
@@ -37,18 +84,17 @@ static void watchdogNote(const char* fmt, ...)
 	va_start(args, fmt);
 	vsnprintf(line, sizeof(line), fmt, args);
 	va_end(args);
-	if (FILE* f = fopen("sdmc:/3ds/mw3ds/watchdog.txt", "a"))
+	if (FILE* f = fopen("ux0:data/vitawind/watchdog.txt", "a"))
 	{
-		fprintf(f, "[%8llu] %s\n", osGetTime() % 100000000ULL, line);
+		fprintf(f, "[%8llu] %s\n", sysTimeMs() % 100000000ULL, line);
 		fclose(f);
 	}
 	logf("watchdog: %s", line);
-	if (s_log)
-		fflush(s_log);
+	writePending();
 }
 
-static Thread s_watchdog = nullptr;
-static LightEvent s_watchdogStop;
+static SysThread* s_watchdog = nullptr;
+static SysEvent s_watchdogStop;
 
 static void watchdogThread(void*)
 {
@@ -56,7 +102,7 @@ static void watchdogThread(void*)
 	int still = 0;
 	for (;;)
 	{
-		if (LightEvent_WaitTimeout(&s_watchdogStop, 1000000000LL) == 0)
+		if (sysEventWait(&s_watchdogStop, 1000000000LL))
 			return;                       // watchdogStop
 		unsigned f = g_mainFrames;
 		if (f != last)
@@ -73,7 +119,7 @@ static void watchdogThread(void*)
 		// hung, and a mark that changes between lines says it is stuck in a loop, not one wait
 		if (++still == 4 || (still > 4 && still % 30 == 0))
 			watchdogNote("no frame for %d s, main at %s, streaming at %s, linear free %lu KB",
-				still, g_mainAt, g_workerAt, (unsigned long)(linearSpaceFree() / 1024));
+				still, g_mainAt, g_workerAt, (unsigned long)(gpuMemAvail() / 1024));
 	}
 }
 
@@ -81,35 +127,21 @@ static void crashNote(const char* what, u32 pc, u32 lr, u32 far)
 {
 	char line[256];
 	snprintf(line, sizeof(line), "%s: pc %08lx lr %08lx address %08lx, main at %s, streaming at %s, %s thread", what,
-		(unsigned long)pc, (unsigned long)lr, (unsigned long)far, g_mainAt, g_workerAt, threadGetCurrent() ? "streaming" : "main");
-	if (FILE* f = fopen("sdmc:/3ds/mw3ds/crash.txt", "a"))
+		(unsigned long)pc, (unsigned long)lr, (unsigned long)far, g_mainAt, g_workerAt, !sysIsMainThread() ? "streaming" : "main");
+	if (FILE* f = fopen("ux0:data/vitawind/crash.txt", "a"))
 	{
-		fprintf(f, "[%8llu] %s\n", osGetTime() % 100000000ULL, line);
+		fprintf(f, "[%8llu] %s\n", sysTimeMs() % 100000000ULL, line);
 		fclose(f);
 	}
 	// ... and in the log, already open: with the heap gone, fopen (which allocates) can't open crash.txt, and an
 	// Old 3DS run that froze out of memory left no word of it anywhere
+	writePending();
 	if (s_log)
 	{
-		fprintf(s_log, "[%8llu] crash: %s\n", osGetTime() % 100000000ULL, line);
+		fprintf(s_log, "[%8llu] crash: %s\n", sysTimeMs() % 100000000ULL, line);
 		fflush(s_log);
 	}
 }
-
-static void crashHandler(ERRF_ExceptionInfo* e, CpuRegisters* r)
-{
-	static const char* kinds[] = { "prefetch abort", "data abort", "undefined instruction", "VFP exception" };
-	crashNote(e->type < 4 ? kinds[e->type] : "exception", r->pc, r->lr, e->far);
-	// In play the game stays as it is (the last frame on the screens, the log and crash.txt written) for the power
-	// button. During the quit there is nothing left to show: the screens are off after gfxExit, and the HOME menu
-	// waits for the process to end, so a fault there left a console black and dead on both counts. The process ends
-	if (strncmp(g_mainAt, "exit", 4) == 0)
-		svcExitProcess();
-	for (;;)
-		svcSleepThread(1000000000LL);
-}
-
-static u8 s_crashStack[2][0x1000] __attribute__((aligned(8)));
 
 static void outOfMemory()
 {
@@ -119,14 +151,14 @@ static void outOfMemory()
 		if (s_log)
 		{
 			fprintf(s_log, "[%8llu] memory: out of heap, the reserve spent: a new of %u bytes from %08lx (%s thread, main at %s)\n",
-				osGetTime() % 100000000ULL, (unsigned)s_failedSize, (unsigned long)s_failedSite,
-				threadGetCurrent() ? "streaming" : "main", g_mainAt);
+				sysTimeMs() % 100000000ULL, (unsigned)s_failedSize, (unsigned long)s_failedSite,
+				!sysIsMainThread() ? "streaming" : "main", g_mainAt);
 			fflush(s_log);
 		}
 		return;
 	}
 	// The streaming thread: wait a little for the main thread to give memory back (g_memoryLow), then try again
-	if (threadGetCurrent())
+	if (!sysIsMainThread())
 	{
 		// A long wait is logged so a route that stalls here names itself (the main thread may have
 		// nothing left to give back: Session::relieveMemory escalates while this one waits)
@@ -137,14 +169,14 @@ static void outOfMemory()
 			logf("memory: streaming thread still waiting for heap (%d tries, %d KB used, wants %u KB from %08lx)", streak,
 				mallinfo().uordblks / 1024, (unsigned)(s_failedSize / 1024), (unsigned long)s_failedSite);
 		g_memoryLow = true;
-		svcSleepThread(20000000LL);
+		sysSleepNs(20000000LL);
 		return;
 	}
 	// (lr: where the `new` was; address: how many bytes it wanted)
 	crashNote("out of memory (new)", 0, (u32)s_failedSite, (u32)s_failedSize);
 	g_mainAt = "out of memory";        // (the watchdog's lines say so from here on)
 	for (;;)
-		svcSleepThread(1000000000LL);
+		sysSleepNs(1000000000LL);
 }
 
 // Every `new` of 128 KB or more, by call site (logged when a site is new or asks for a quarter more than before), and
@@ -155,9 +187,9 @@ static const size_t kBigNew = 128 * 1024;
 static void noteBigNew(size_t n, void* site)
 {
 	static struct { void* site; size_t most; } s_sites[64];
-	static LightLock lock = 1;
+	static SysLock lock = {};
 	static bool inside = false;
-	LightLock_Lock(&lock);
+	sysLock(&lock);
 	if (!inside)
 	{
 		inside = true;
@@ -171,14 +203,14 @@ static void noteBigNew(size_t n, void* site)
 			if (s_log)
 			{
 				fprintf(s_log, "[%8llu] memory: new of %u KB from %08lx (%s thread, main at %s, %u KB used)\n",
-					osGetTime() % 100000000ULL, (unsigned)(n / 1024), (unsigned long)site,
-					threadGetCurrent() ? "streaming" : "main", g_mainAt, (unsigned)(mallinfo().uordblks / 1024));
+					sysTimeMs() % 100000000ULL, (unsigned)(n / 1024), (unsigned long)site,
+					!sysIsMainThread() ? "streaming" : "main", g_mainAt, (unsigned)(mallinfo().uordblks / 1024));
 				fflush(s_log);
 			}
 		}
 		inside = false;
 	}
-	LightLock_Unlock(&lock);
+	sysUnlock(&lock);
 }
 
 void* operator new(size_t n)
@@ -236,12 +268,13 @@ static void terminated()
 {
 	crashNote("std::terminate", 0, (u32)__builtin_return_address(0), 0);
 	for (;;)
-		svcSleepThread(1000000000LL);
+		sysSleepNs(1000000000LL);
 }
 
+// A Vita game gets no handler for its own faults (data aborts and the like end in the system's crash report, a .psp2dmp
+// under ux0:data): running out of memory and std::terminate are what is caught here, on the main thread's call
 void crashHandlerInstall(int slot)
 {
-	threadOnException(crashHandler, s_crashStack[slot & 1] + sizeof(s_crashStack[0]), WRITE_DATA_TO_HANDLER_STACK);
 	if (slot == 0)
 	{
 		std::set_new_handler(outOfMemory);
@@ -251,29 +284,29 @@ void crashHandlerInstall(int slot)
 
 void watchdogStart()
 {
-	LightEvent_Init(&s_watchdogStop, RESET_STICKY);
-	s_watchdog = threadCreate(watchdogThread, nullptr, 8 * 1024, 0x3F, -2, false);
+	sysEventInit(&s_watchdogStop);
+	// (the lowest priority there is: it only watches)
+	s_watchdog = sysThreadCreate(watchdogThread, nullptr, 16 * 1024, 127, CORE_ANY, "mw-watchdog");
 }
 
-// The quit: the watchdog's thread ends before libctru's exit gives the heap back, its stack with it (a thread still
-// there that woke in between would fault on its own stack, at the very end of the quit). Joined with a limit: a
-// watchdog stuck in a write to the card doesn't hold the quit. Called from userAppExit (main.cpp), libctru's hook
-// after main returned and before the services go: the watchdog covers the quit up to there
+// The quit: the watchdog's thread ends before the process does. Joined with a limit: a watchdog stuck in a write to the
+// card doesn't hold the quit. The engine's last exit step: the watchdog covers the quit up to there
 void watchdogStop()
 {
 	if (!s_watchdog)
 		return;
-	LightEvent_Signal(&s_watchdogStop);
-	if (threadJoin(s_watchdog, 2000000000ULL) == 0)
-		threadFree(s_watchdog);
+	sysEventSignal(&s_watchdogStop);
+	if (sysThreadJoin(s_watchdog, 2000000000LL))
+		sysThreadFree(s_watchdog);
 	s_watchdog = nullptr;
+	sysEventFree(&s_watchdogStop);
 }
 
 void logInit()
 {
-	mkdir("sdmc:/3ds", 0777);
-	mkdir("sdmc:/3ds/mw3ds", 0777);
-	s_log = fopen("sdmc:/3ds/mw3ds/log.txt", "w");
+	mkdir("ux0:data", 0777);
+	mkdir("ux0:data/vitawind", 0777);
+	s_log = fopen("ux0:data/vitawind/log.txt", "w");
 	if (s_log)
 		setvbuf(s_log, s_logBuf, _IOFBF, sizeof(s_logBuf));
 }
@@ -281,8 +314,42 @@ void logInit()
 void logBuffered(bool on)
 {
 	s_buffered = on;
-	if (!on && s_log)
-		fflush(s_log);
+	if (on && !s_writer)
+	{
+		sysEventInit(&s_writerStop);
+		s_writer = sysThreadCreate(writerThread, nullptr, 16 * 1024, 100, CORE_ANY, "mw-log");
+	}
+	if (!on)
+		writePending();
+}
+
+// The latest lines, for the diagnostic screen (platform/display.hpp): a ring, any thread
+static const int kRecent = 64;
+static char s_recent[kRecent][kLogRecentLen];
+static int s_recentNext = 0, s_recentCount = 0;
+static SysLock s_recentLock = {};
+
+static void keepRecent(unsigned long long t, const char* line)
+{
+	sysLock(&s_recentLock);
+	snprintf(s_recent[s_recentNext], kLogRecentLen, "%llu.%03llu %s", t / 1000 % 100000, t % 1000, line);
+	s_recentNext = (s_recentNext + 1) % kRecent;
+	if (s_recentCount < kRecent)
+		s_recentCount++;
+	sysUnlock(&s_recentLock);
+}
+
+int logRecent(char (*lines)[kLogRecentLen], int max)
+{
+	sysLock(&s_recentLock);
+	int n = s_recentCount < max ? s_recentCount : max;
+	for (int i = 0; i < n; i++)
+	{
+		int k = (s_recentNext - n + i + kRecent) % kRecent;
+		memcpy(lines[i], s_recent[k], kLogRecentLen);
+	}
+	sysUnlock(&s_recentLock);
+	return n;
 }
 
 static void (*s_hook)(const char* line) = nullptr;
@@ -295,17 +362,17 @@ void logSetHook(void (*hook)(const char* line))
 
 void monitorOnce(const char* key, const char* fmt, ...)
 {
-	static LightLock lock = 0;
+	static SysLock lock = {};
 	static std::set<std::string> told;
 	static bool init = false;
 	if (!init)
 	{
-		LightLock_Init(&lock);
+		sysLockInit(&lock);
 		init = true;
 	}
-	LightLock_Lock(&lock);
+	sysLock(&lock);
 	bool first = told.size() < 4000 && told.insert(key).second;
-	LightLock_Unlock(&lock);
+	sysUnlock(&lock);
 	if (!first)
 		return;
 	char line[400];
@@ -323,28 +390,28 @@ void logf(const char* fmt, ...)
 	va_start(args, fmt);
 	vsnprintf(line, sizeof(line), fmt, args);
 	va_end(args);
-	u64 now = osGetTime();
+	u64 now = sysTimeMs();
 	unsigned long long t = now % 100000000ULL;
+	keepRecent(t, line);
 	if (s_log)
 	{
 		// The write to the SD card is marked, so a write that never returns (a wedged card) names itself in
-		// watchdog.txt instead of the mark of whatever logged. Buffered (play): the main thread writes every 2 s
+		// watchdog.txt instead of the mark of whatever logged. Buffered (play): the log's own thread writes
 		const char* savedAt = g_mainAt;
-		bool main = threadGetCurrent() == nullptr;
+		bool main = sysIsMainThread();
 		if (main)
 			g_mainAt = "log write";
-		fprintf(s_log, "[%8llu] %s\n", t, line);
-		if (!s_buffered || (main && now - s_flushedAt >= 2000))
-		{
-			fflush(s_log);
-			s_flushedAt = now;
-		}
+		char stamped[540];
+		snprintf(stamped, sizeof(stamped), "[%8llu] %s\n", t, line);
+		gather(stamped);
+		if (!s_buffered || !s_writer)
+			writePending();
 		if (main)
 			g_mainAt = savedAt;
 	}
 	// Only on the main thread: the hook draws (a loading screen), and a line from the streaming
 	// thread drawing at the same time as the main thread hung the game
-	if (s_hook && !s_inHook && threadGetCurrent() == nullptr)
+	if (s_hook && !s_inHook && sysIsMainThread())
 	{
 		s_inHook = true;
 		s_hook(line);
@@ -354,6 +421,15 @@ void logf(const char* fmt, ...)
 
 void logExit()
 {
+	if (s_writer)
+	{
+		sysEventSignal(&s_writerStop);
+		if (sysThreadJoin(s_writer, 2000000000LL))
+			sysThreadFree(s_writer);
+		s_writer = nullptr;
+		sysEventFree(&s_writerStop);
+	}
+	writePending();
 	if (s_log)
 		fclose(s_log);
 	s_log = nullptr;

@@ -8,7 +8,7 @@
 #include "components/debug/profile.hpp"
 #include "mwbase/session.hpp"
 #include "mwmechanics/combathelpers.hpp"
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <cstdio>
 #include <malloc.h>
 

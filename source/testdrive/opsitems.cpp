@@ -1,6 +1,6 @@
 // Tokens: made spells and items, actors' state, journal, NPC casting
 #include <optional>
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -29,7 +29,7 @@ std::optional<bool> opsItems(Session& s, const std::vector<std::string>& a)
 		// MAKESPELL:name: the effects ADDEFFECT put together become a spell the player knows, selected (and a made spell:
 		// a checkpoint carries it)
 		makeTestSpell(s, a[1], s.makeEffects);
-		w.stats.selectedSpell = "mw3ds_test_" + lower(a[1]);
+		w.stats.selectedSpell = "vwind_test_" + lower(a[1]);
 		s.makeEffects.clear();
 		return true;
 	}
@@ -331,8 +331,8 @@ std::optional<bool> opsItems(Session& s, const std::vector<std::string>& a)
 	}
 	if (verb == "TRUNCSAVE" && a.size() >= 3)
 	{
-		// TRUNCSAVE:<name>:<bytes>: the test save sdmc:/3ds/mw3ds/test_<name>.sav cut that much short (a damaged save)
-		std::string p = "sdmc:/3ds/mw3ds/test_" + a[1] + ".sav";
+		// TRUNCSAVE:<name>:<bytes>: the test save ux0:data/vitawind/test_<name>.sav cut that much short (a damaged save)
+		std::string p = "ux0:data/vitawind/test_" + a[1] + ".sav";
 		FILE* f = fopen(p.c_str(), "rb");
 		if (!f)
 			return fail(p + " missing");

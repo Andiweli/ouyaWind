@@ -9,7 +9,7 @@
 0.3 0 0 0 0 SETSKILL:restoration:100
 0.3 0 0 0 0 ADDEFFECT:79:50:50:6:0:intelligence
 0.3 0 0 0 0 MAKESPELL:smart
-1 0 0 0 0 CAST:mw3ds_test_smart
+1 0 0 0 0 CAST:vwind_test_smart
 2 0 0 0
 0.3 0 0 0 0 EXPECT:attr:intelligence:eq:150+EXPECT:magickamax:eq:225
 0.3 0 0 0 0 SETMAGICKA:112.5

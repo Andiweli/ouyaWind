@@ -60,14 +60,14 @@ static std::string weaponUpSound(const Object* wpn)
 	return std::string("Item Weapon ") + up[t >= 0 && t <= 11 ? t : 3] + " Up";
 }
 
-void Session::warmWeapon()
+void Session::warmWeapon(bool now)
 {
 	const Object* wpn = playerWeapon();
 	std::string shield;
 	for (auto& it : w.inventory)
 		if (it.equipped && w.game.object(it) && w.game.object(it)->recType == REC_ARMO && w.game.object(it)->subtype == ARMO_SHIELD)
 			shield = it.id;
-	vm.warm(w, wpn ? wpn->id.str() : "", shield);
+	vm.warm(w, wpn ? wpn->id.str() : "", shield, now);
 	if (wpn)
 		preloadSound(weaponUpSound(wpn));
 }
@@ -690,10 +690,10 @@ void Session::combatUpdate(const PlayerInput& in, float dt, bool menu)
 			+ w.game.gmstf("ffatiguereturnmult", 0.02f) * s.attributes[ATTR_ENDURANCE]) * dt);
 
 	// (the rays and the visual sweeps get their own profile parts, inside PROF_AI's: main takes them off it)
-	u64 profSince = svcGetSystemTick();
+	u64 profSince = sysTick();
 	auto profPart = [&](int part) {
-		u64 now = svcGetSystemTick();
-		g_profParts[part] += (now - profSince) * 1000.0f / SYSCLOCK_ARM11;
+		u64 now = sysTick();
+		g_profParts[part] += (now - profSince) * 1000.0f / kSysTickHz;
 		profSince = now;
 	};
 	updateDetection(dt);
@@ -1066,7 +1066,7 @@ void Session::combatUpdate(const PlayerInput& in, float dt, bool menu)
 	});
 	if (!menu)
 	{
-		profSince = svcGetSystemTick();
+		profSince = sysTick();
 		updateProjectiles(dt);
 		npcSummonsUpdate();
 		profPart(PROF_FX);

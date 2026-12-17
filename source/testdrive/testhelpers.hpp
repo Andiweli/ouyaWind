@@ -1,7 +1,7 @@
 #pragma once
 
 // What the test driver files share
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -224,7 +224,7 @@ static inline bool floodRoute(Session& s, const float goal[3], float radius, std
 	seen[key(nodes[0].p)] = 0;
 	open.push(Entry(cost(nodes[0]), 0));
 	float minZ = fminf(s.w.player.feet[2], goal[2]) - 1500.0f;
-	u64 t0 = osGetTime();
+	u64 t0 = sysTimeMs();
 	int found = -1;
 	// A stuck walk's search under the v2 kit stops after 690 spots, the same on every machine: it stopped after 10 s of the
 	// machine's time, which a loaded PC spent on fewer spots, and uber-tribunal-temple's way out of the Puzzle Canal (found
@@ -232,7 +232,7 @@ static inline bool floodRoute(Session& s, const float goal[3], float radius, std
 	// 6000 (a dive's search is its way); 90 s of the machine's time stays as the backstop on a slow console
 	const int maxSpots = s.kitV2() && !dive ? 690 : 6000;
 	const u64 limit = 90000;
-	while (!open.empty() && found < 0 && (int)nodes.size() < maxSpots && osGetTime() - t0 < limit)
+	while (!open.empty() && found < 0 && (int)nodes.size() < maxSpots && sysTimeMs() - t0 < limit)
 	{
 		int bi = open.top().second;
 		open.pop();
@@ -267,7 +267,7 @@ static inline bool floodRoute(Session& s, const float goal[3], float radius, std
 					}
 				}
 	}
-	logf("drive: route by trial steps: %d spots tried in %.1f s, %s", (int)nodes.size(), (osGetTime() - t0) / 1000.0f, found >= 0 ? "found" : "none");
+	logf("drive: route by trial steps: %d spots tried in %.1f s, %s", (int)nodes.size(), (sysTimeMs() - t0) / 1000.0f, found >= 0 ? "found" : "none");
 	if (found < 0)
 		return false;
 	out.clear();

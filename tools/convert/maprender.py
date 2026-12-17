@@ -3,7 +3,7 @@ GPU, its MAPCELL step: the local map's own view), laid over the map level.py dre
 outlines, and written again as the data's map.t3x and detail tiles. Morrowind's and OpenMW's maps show the towns as
 they look from above; outlines alone left Vivec's cantons blank squares in the sea.
 
-    python tools/convert/maprender.py [--data out/world] [--jobs 6] [--exe build/native/mw3ds-native.exe]
+    python tools/convert/maprender.py [--data out/world] [--jobs 6] [--exe build/native/vitawind-native.exe]
 
 Run after level.py (it needs the converted cells and game.json, and out/map_base/<data folder>.png, the land picture
 level.py keeps). Each cell's render is kept in build/maprender/<data folder>/ under a key of its cell files and its
@@ -71,14 +71,14 @@ def cell_key(data, files, gx, gy):
 
 def render_batch(exe, data, sd, cells, wait):
     """One native run: the game started, then MAPCELL for each (gx, gy). Returns {(gx, gy): bmp path} rendered."""
-    app = sd / "3ds" / "mw3ds"
+    app = sd / "data" / "vitawind"
     shutil.rmtree(app, ignore_errors=True)
     (app / "m").mkdir(parents=True, exist_ok=True)
     steps = ["3 0 0 0 0 MSG", "0.3 0 0 0 0 GOD"]
-    steps += [f"4 0 0 0 0 MAPCELL:{gx}:{gy}:sdmc:/3ds/mw3ds/m/{gx}_{gy}.bmp" for gx, gy in cells]
+    steps += [f"4 0 0 0 0 MAPCELL:{gx}:{gy}:ux0:data/vitawind/m/{gx}_{gy}.bmp" for gx, gy in cells]
     mwtools.write_lines(app / "autoinput.txt", steps)
     mwtools.write_lines(app / "start.txt", ["Seyda Neen"])
-    env = dict(os.environ, NATIVE_SD=str(sd), MW3DS_DATA=str(data), NATIVE_OLD3DS="0", NATIVE_DRAW="1")
+    env = dict(os.environ, NATIVE_SD=str(sd), VITAWIND_DATA=str(data), NATIVE_OLD3DS="0", NATIVE_DRAW="1")
     proc = subprocess.Popen([str(exe)], cwd=ROOT, env=env, creationflags=mwtools.hidden_flags(),
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -152,7 +152,7 @@ def main():
         img.paste(tile, (x, y))
         laid += 1
     sys.path.insert(0, str(Path(__file__).parent))
-    os.environ["MW3DS_OUT"] = str(data)
+    os.environ["VITAWIND_OUT"] = str(data)
     import worldmap
     labels = [(l["text"], l["x"], l["y"]) for l in game["map"].get("labels", [])]
     img.save(base_png.with_name(f"{data.name}_baked.png"))           # (to look at: not on the card)

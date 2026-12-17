@@ -14,7 +14,7 @@
 0.1 0 0 0 0 ADDEFFECT:38:20:20:3:0:-:0
 0.1 0 0 0 0 MAKESPELL:e1
 0.1 0 0 0 0 SETMAGICKA:2000
-0.3 0 0 0 0 CAST:mw3ds_test_e1
+0.3 0 0 0 0 CAST:vwind_test_e1
 4 0 0 0
 0.3 0 0 0 0 EXPECT:itemhealth:iron_shield:lt:200
 0.3 0 0 0 0 EXPECT:itemhealth:iron_cuirass:eq:@

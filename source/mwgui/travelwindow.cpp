@@ -1,5 +1,8 @@
 // Travel services (silt strider, boat, guild guide), and arriving
 #include <algorithm>
+#include "mwgui/brand.hpp"
+#include "platform/gpumem.hpp"
+#include "platform/pad.hpp"
 #include <array>
 #include <functional>
 #include <sys/stat.h>
@@ -85,7 +88,7 @@ void Session::finishTravel()
 	// stops following an actor it can't find and fades out): kept, it pointed at a slot an Old 3DS's far trip had freed,
 	// and the next frame read freed memory
 	enemyRef = -1;
-	u64 start = osGetTime();
+	u64 start = sysTimeMs();
 	// Followers (a follow package, summons; not escorts) within 800 units come along (OpenMW's getFollowers): not
 	// one whose script says stayoutside when it is outdoors and the way leads in; one fighting the player stops
 	// instead and stays
@@ -121,12 +124,14 @@ void Session::finishTravel()
 	w.player.feet[1] = travelPos[1];
 	if (!w.enterCell(dest))
 	{
-		logf("travel: failed to load %s (linear free %lu KB)", w.cells[dest].name.c_str(), linearSpaceFree() / 1024);
+		logf("travel: failed to load %s (linear free %lu KB)", w.cells[dest].name.c_str(), gpuMemAvail() / 1024);
 		notify("Could not load " + w.cells[dest].name + " (out of memory?). See log.txt.");
 		return;
 	}
 	if (g_profile.cleanAtDoors && !w.streamJob)
 		trimSkeletons();                 // (the place left: its people's skeletons)
+	const bool toSpot = travelToSpawn && travelSafe;
+	travelSafe = false;
 	if (travelToSpawn)
 	{
 		travelToSpawn = false;
@@ -151,6 +156,18 @@ void Session::finishTravel()
 		scene = w.scene();
 		playerSpawn(w.player, scene, eye, travelYaw, 0.0f);
 	}
+	// A bare spot outdoors (coc to a place without doors, coe) with nothing under the feet: the highest surface there. One
+	// in between could be the inside of something hollow (Vivec's bridges have floors within their decks)
+	if (toSpot && !w.player.onGround && !w.player.swimming && !w.cells[w.current].interior)
+	{
+		for (float up = 8192.0f; up >= 0.0f && !w.player.onGround; up -= 128.0f)
+		{
+			const float higher[3] = { eye[0], eye[1], eye[2] + up };
+			playerSpawn(w.player, scene, higher, travelYaw, 0.0f);
+		}
+		if (!w.player.onGround)
+			playerSpawn(w.player, scene, eye, travelYaw, 0.0f);
+	}
 	for (size_t k = 0; k < followers.size(); k++)
 	{
 		float pos[3];
@@ -172,7 +189,7 @@ void Session::finishTravel()
 	fadeRate = 1.0f;                     // (back over a second, as OpenMW's TravelWindow: fadeScreenIn(1))
 	if (!autotest)
 		autosave();
-	logf("travel: %s in %llu ms, feet %.0f %.0f %.0f", w.cellName().c_str(), osGetTime() - start,
+	logf("travel: %s in %llu ms, feet %.0f %.0f %.0f", w.cellName().c_str(), sysTimeMs() - start,
 		w.player.feet[0], w.player.feet[1], w.player.feet[2]);
 }
 
@@ -239,6 +256,22 @@ void Session::drawTravel()
 	const ActorDef& def = w.game.actors[r.actor];
 	int gold = w.itemCount("gold_001");
 	header(w.game.gmst("stravel", "Travel") + " - " + def.name, "Gold: " + std::to_string(gold));
+	if (wideScreen())
+	{
+		std::vector<Brand::Row> wide;
+		for (auto& d : def.travel)
+		{
+			const int price = travelPrice(barterRef, d);
+			wide.push_back({ w.game.cellLabel(d.cell), std::to_string(price) + " gold", -1, false, price > gold });
+		}
+		tip.clear();
+		const int did = wideService(w.game.gmst("stravel", "Travel") + ", " + def.name, "Gold: " + std::to_string(gold), wide, "Go", "Nowhere to go", -1);
+		if (did == 0)
+			travelGo(list2.selected);
+		else if (did == 1)
+			barterRef = -1, screen = SCR_DIALOGUE;
+		return;
+	}
 	std::vector<std::string> rows;
 	for (auto& d : def.travel)
 		rows.push_back(w.game.cellLabel(d.cell) + "   " + std::to_string(travelPrice(barterRef, d)) + "g");

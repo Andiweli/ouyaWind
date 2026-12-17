@@ -60,9 +60,9 @@ Group names are the 3DS engine's (tools/convert/actors.py, firstperson.py); OPEN
 text keys each is in OpenMW (CastSelf: spellcast from "self start" to "self stop").
 
 OpenMW runs from build/openmw-0.51 (unpacked from the release installer) with its own config, saves and logs in
-build/openmw-sbs, never the user's. It reads the Morrowind folder from .env (MW3DS_MORROWIND_DIR) and loads
+build/openmw-sbs, never the user's. It reads the Morrowind folder from .env (VITAWIND_MORROWIND_DIR) and loads
 Morrowind.esm only. The 3DS side runs the case it writes (tools/test/cases/scratch/sbs-<file>.txt, git-ignored)
-natively (build/native-sbs/mw3ds-native.exe when built there, else build/native; --exe another), or in Azahar with --emu.
+natively (build/native-sbs/vitawind-native.exe when built there, else build/native; --exe another), or in Azahar with --emu.
 Both sides put the player 300 units behind the camera (first person: at it). Writes <out>/pc/<shot>.png, <out>/3ds/<shot>.png and
 <out>/<shot>.png (3DS left, OpenMW right).
 """
@@ -82,9 +82,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
-OPENMW = Path(os.environ.get("MW3DS_OPENMW") or ROOT / "build" / "openmw-0.51")
-# (MW3DS_SBS_DIR / MW3DS_SBS_SD: another OpenMW folder and native save folder, so several runs can go at once)
-SBS = Path(os.environ.get("MW3DS_SBS_DIR") or ROOT / "build" / "openmw-sbs")
+OPENMW = Path(os.environ.get("VITAWIND_OPENMW") or ROOT / "build" / "openmw-0.51")
+# (VITAWIND_SBS_DIR / VITAWIND_SBS_SD: another OpenMW folder and native save folder, so several runs can go at once)
+SBS = Path(os.environ.get("VITAWIND_SBS_DIR") or ROOT / "build" / "openmw-sbs")
 MOD = Path(__file__).resolve().parent / "sidebyside"
 W, H = 400, 240
 TRIBUNAL = False         # --tribunal: OpenMW loads Tribunal.esm too
@@ -243,7 +243,7 @@ def lua_str(s):
 
 def write_openmw_setup(shots):
     """build/openmw-sbs: openmw.cfg, settings.cfg, the Lua mod and this run's poses.lua."""
-    mw = Path(env_value("MW3DS_MORROWIND_DIR"))
+    mw = Path(env_value("VITAWIND_MORROWIND_DIR"))
     data_files = mw / "Data Files"
     if not (data_files / "Morrowind.esm").exists():
         sys.exit(f"sidebyside: no Morrowind.esm in {data_files}")
@@ -319,7 +319,7 @@ def write_openmw_setup(shots):
             f.append(f"fromX = {fx}, fromY = {fy}, fromZ = {fz}, fromYaw = {math.radians(fyaw)!r}")
         lines.append("\t{ " + ", ".join(f) + " },")
     lines.append("}")
-    (data / "scripts" / "mw3ds_sbs" / "poses.lua").write_text("\n".join(lines) + "\n")
+    (data / "scripts" / "vwind_sbs" / "poses.lua").write_text("\n".join(lines) + "\n")
     user = SBS / "user"
     user.mkdir(parents=True, exist_ok=True)
 
@@ -339,7 +339,7 @@ def write_openmw_setup(shots):
         ["fallback-archive=Bloodmoon.bsa"] if BLOODMOON else []) + [
         "content=Morrowind.esm"] + (["content=Tribunal.esm"] if TRIBUNAL else []) + (
         ["content=Bloodmoon.esm"] if BLOODMOON else []) + [
-        "content=mw3ds_sbs.omwscripts",
+        "content=vwind_sbs.omwscripts",
         f"user-data={q(user)}"] + fallbacks + [""]))
     ini = mw / "Morrowind.ini"
     importer = OPENMW / "openmw-iniimporter.exe"
@@ -429,10 +429,10 @@ def run_openmw(shots, out, timeout):
             if not logs:
                 time.sleep(0.5)
                 continue
-            lines = [ln for ln in logs[0].read_text(errors="replace").splitlines() if "MW3DS-SBS" in ln]
+            lines = [ln for ln in logs[0].read_text(errors="replace").splitlines() if "VITAWIND-SBS" in ln]
             for ln in lines[seen:]:
-                print("openmw:", ln.split("MW3DS-SBS", 1)[1].strip())
-                parts = ln.split("MW3DS-SBS", 1)[1].split()
+                print("openmw:", ln.split("VITAWIND-SBS", 1)[1].strip())
+                parts = ln.split("VITAWIND-SBS", 1)[1].split()
                 if parts[0] == "done":
                     done = True
                 elif parts[0] == "ready":
@@ -667,9 +667,9 @@ def run_3ds(shots, out, name, emu, data, exe, old3ds=False):
         cmd += ["--fast", "--wait", "900"]
     else:
         if not exe:
-            own = ROOT / "build" / "native-sbs" / "mw3ds-native.exe"
-            exe = str(own if own.exists() else ROOT / "build" / "native" / "mw3ds-native.exe")
-        cmd += ["--native", "--exe", exe, "--sd", os.environ.get("MW3DS_SBS_SD") or str(ROOT / "build" / "native-sbs" / "sd")]
+            own = ROOT / "build" / "native-sbs" / "vitawind-native.exe"
+            exe = str(own if own.exists() else ROOT / "build" / "native" / "vitawind-native.exe")
+        cmd += ["--native", "--exe", exe, "--sd", os.environ.get("VITAWIND_SBS_SD") or str(ROOT / "build" / "native-sbs" / "sd")]
     if old3ds:
         cmd += ["--old3ds"]           # (the game's Old 3DS profile: its view, budgets and cuts)
     print("3ds:", case.relative_to(ROOT), "emulator" if emu else "native")
@@ -751,8 +751,8 @@ def main():
     # (Bloodmoon loads after Tribunal: with Bloodmoon, OpenMW gets Tribunal too when the 3DS data was converted with it)
     TRIBUNAL = a.tribunal or (a.bloodmoon and "tribunal" in data_addons(a.data))
     # (the add-ons' records too where a shot looks one up: vfx= Bloodmoon's sprigganup)
-    os.environ["MW3DS_BLOODMOON"] = "1" if BLOODMOON else ""
-    os.environ["MW3DS_TRIBUNAL"] = "1" if TRIBUNAL else ""
+    os.environ["VITAWIND_BLOODMOON"] = "1" if BLOODMOON else ""
+    os.environ["VITAWIND_TRIBUNAL"] = "1" if TRIBUNAL else ""
     shots = read_shots(a.shots)
     out = Path(a.out)
     if not a.pc_only:

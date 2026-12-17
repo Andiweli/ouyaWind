@@ -1,6 +1,6 @@
 #pragma once
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <citro3d.h>
 #include <string>
 #include <unordered_map>
@@ -16,8 +16,8 @@ struct TextureCache
 	u32 bytes = 0;
 	// Its own lock, not the linear heap's: a texture load reads the SD card, and the main thread
 	// blocked on every allocation while the streaming thread sat in a read (stalls outdoors)
-	LightLock lock;
-	TextureCache() { LightLock_Init(&lock); }
+	SysLock lock;
+	TextureCache() { sysLockInit(&lock); }
 
 	// Loads <dataDir>/textures/<name> the first time; nullptr when it can't be read
 	C3D_Tex* acquire(const char* dataDir, const std::string& name);
@@ -172,3 +172,8 @@ struct Cell
 // Loads <dataDir>/cells/<cellFile> and the textures it references.
 bool cellLoad(Cell& cell, const char* dataDir, const char* cellFile, TextureCache& cache);
 void cellFree(Cell& cell, TextureCache& cache);
+// A cell only seen from afar (World::scenery) in as few draws as it can be: its batches of one picture and state joined,
+// those that are never drawn as far off as `from` let go. Where each batch went: the joined one (-1 none) and the place
+// of its first index there
+struct MergedAt { int batch = -1; u32 first = 0; };
+void cellMerge(Cell& cell, float from, float detailScale, std::vector<MergedAt>& where);

@@ -4,7 +4,7 @@
     python tools/test/ess_roundtrip.py <save.json> --data out/world --template <a .ess> [--trips 3] [--work <folder>]
 
 Every trip must give back the save it started from, field by field (the PC format's gaps are filled from the
-.mw3ds side file ess_export.py writes beside each .ess). Prints what differs after each trip; exits 1 when
+.vitawind side file ess_export.py writes beside each .ess). Prints what differs after each trip; exits 1 when
 anything does.
 """
 import argparse
@@ -72,7 +72,7 @@ def main():
             if r.returncode:
                 print(r.stdout + r.stderr)
                 return 1
-        cur = d / "3ds" / "mw3ds" / "saves" / f"pc_{cur.stem.lower()}.json"
+        cur = d / "data" / "vitawind" / "saves" / f"pc_{cur.stem.lower()}.json"
         seen.append(parts(esscells.read_engine_save(cur)))
     unstable = 0
     for t in range(1, len(seen)):

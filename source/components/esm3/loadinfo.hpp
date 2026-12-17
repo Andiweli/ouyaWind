@@ -1,7 +1,7 @@
 #pragma once
 
 // Dialogue responses and their conditions (OpenMW's ESM::DialInfo)
-#include <3ds/types.h>
+#include "platform/sys.hpp"
 #include <string>
 #include <unordered_map>
 #include "components/esm3/loadscpt.hpp"

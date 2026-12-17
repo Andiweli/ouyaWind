@@ -11,7 +11,7 @@ python tools/test/golden/golden_compare.py <topic> --tribunal --bloodmoon
 python tools/test/golden/golden_behave.py tour --tribunal --bloodmoon --addon-cells
 python tools/test/golden/golden_behave.py case --tribunal --bloodmoon --addon-cells
 python tools/test/run_test.py scratch/golden-tour-tribunal-bloodmoon --native --data out/data-tribunal-bloodmoon --sd build/native-golden-tb/sd
-python tools/test/golden/golden_tour_compare.py --tribunal --bloodmoon --log build/native-golden-tb/sd/3ds/mw3ds/log.txt
+python tools/test/golden/golden_tour_compare.py --tribunal --bloodmoon --log build/native-golden-tb/sd/data/vitawind/log.txt
 ```
 
 `--addon-cells` tours only the cells the add-ons' own files hold: the 379 they add or change (Mournhold, Solstheim,

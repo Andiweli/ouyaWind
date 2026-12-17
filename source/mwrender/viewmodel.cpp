@@ -2,12 +2,15 @@
 // shield they hold, on the first-person skeleton, animated with Morrowind's first-person groups
 // and drawn in front of the world. Parts come from data/fp (tools/convert/firstperson.py).
 #include "mwrender/viewmodel.hpp"
+#include "platform/gpumem.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
 #include "platform/linear.hpp"
 #include "components/debug/debuglog.hpp"
+#include "mwrender/npcanimation.hpp"
 #include "mwrender/renderingmanager.hpp"
 #include "components/files/zfile.hpp"
 
@@ -53,6 +56,7 @@ void ViewModel::free(World& w)
 	if (!set.actors.empty())
 		set.actors[0].meshes.clear();
 	textures.clear();
+	warming.clear();
 	builtFor.clear();
 	inputsFor.clear();
 }
@@ -67,19 +71,37 @@ FpPiece* ViewModel::piece(World& w, const std::string& name)
 	// One that ran out of memory is tried again every few seconds, not given up on (a dagger that never
 	// came back until the next load)
 	auto bad = failedAt.find(name);
-	u32 now = (u32)osGetTime();
+	u32 now = (u32)sysTimeMs();
 	if (bad != failedAt.end() && now - bad->second < 3000)
 		return nullptr;
 	bool missing = false;
-	u64 t0 = osGetTime();
-	FpPiece* p = fpLoadPiece(w, set.skeletons[set.actors[0].skeleton], name, &missing);
-	if (p)
-		logf("viewmodel: loaded %s in %d ms", name.c_str(), (int)(osGetTime() - t0));
+	u64 t0 = sysTimeMs();
+	const int skel = set.actors[0].skeleton;
+	FpPiece* p = pieceTake(-1 - skel, name);
+	const bool read = p != nullptr;       // (on the thread)
+	if (!p)
+		p = fpLoadPiece(w, set.skeletons[skel], name, &missing);
+	if (p && !read)
+		logf("viewmodel: loaded %s in %d ms", name.c_str(), (int)(sysTimeMs() - t0));
 	if (p || missing)
 		pieces[name] = p;
 	else
 		failedAt[name] = now;
 	return p;
+}
+
+FpPiece* ViewModel::pieceSoon(World& w, const std::string& name)
+{
+	if (name.empty() || !ready)
+		return nullptr;
+	auto it = pieces.find(name);
+	if (it != pieces.end())
+		return it->second;
+	auto bad = failedAt.find(name);
+	if (bad != failedAt.end() && (u32)sysTimeMs() - bad->second < 3000)
+		return nullptr;
+	const int skel = set.actors[0].skeleton;
+	return piecesReady(w, set.skeletons[skel], -1 - skel, { name }) ? piece(w, name) : nullptr;
 }
 
 void fpFreePiece(World& w, FpPiece* p)
@@ -229,8 +251,8 @@ FpPiece* fpLoadPiece(World& w, const Skeleton& sk, const std::string& name, bool
 		fread(m.indices, ibytes, 1, f);
 		if (m.numIndices & 1)
 			fseek(f, 2, SEEK_CUR);
-		GSPGPU_FlushDataCache(m.indices, ibytes);
-		GSPGPU_FlushDataCache(m.verts, vbytes);
+		gpuMemFlush(m.indices, ibytes);
+		gpuMemFlush(m.verts, vbytes);
 		p->bytes += vbytes + ibytes;
 		m.src.resize(m.numVerts * 3);
 		for (u32 i = 0; i < m.numVerts; i++)
@@ -328,7 +350,7 @@ FpPiece* fpLoadPiece(World& w, const Skeleton& sk, const std::string& name, bool
 					memcpy(v + i * 24 + 12, (u8*)m.verts + i * 24 + 12, 8);
 					memcpy(v + i * 24 + 20, &rec[i * 16 + 12], 4);
 				}
-				GSPGPU_FlushDataCache(v, m.numVerts * 24);
+				gpuMemFlush(v, m.numVerts * 24);
 				m.pathFrames.push_back(v);
 				p->bytes += m.numVerts * 24;
 			}
@@ -405,6 +427,9 @@ void ViewModel::rebuild(World& w, const std::string& weaponId, const std::string
 {
 	if (!ready)
 		return;
+	if (!warming.empty())
+		if (pieceSoon(w, warming.back()) || pieces.count(warming.back()) || failedAt.count(warming.back()))
+			warming.pop_back();
 	// In wolf form the werewolf's own first-person skeleton and skin, nothing held (OpenMW: the first-person werewolf
 	// model, hand to hand only)
 	const FirstPersonDef& fpd = w.game.firstPerson;
@@ -422,11 +447,11 @@ void ViewModel::rebuild(World& w, const std::string& weaponId, const std::string
 	}
 	if (wolf)
 	{
-		if (builtFor == "werewolf" && !(incomplete && (u32)osGetTime() >= retryAt))
+		if (builtFor == "werewolf" && !(incomplete && (u32)sysTimeMs() >= retryAt))
 			return;
 		builtFor = inputsFor = "werewolf";
 		incomplete = false;
-		retryAt = (u32)osGetTime() + 3000;
+		retryAt = (u32)sysTimeMs() + 3000;
 		Actor& a = set.actors[0];
 		a.meshes.clear();
 		textures.clear();
@@ -464,7 +489,7 @@ void ViewModel::rebuild(World& w, const std::string& weaponId, const std::string
 			inputs += '|';
 			inputs += it.id;
 		}
-	if (inputs == inputsFor && !(incomplete && (u32)osGetTime() >= retryAt))
+	if (inputs == inputsFor && !(incomplete && (u32)sysTimeMs() >= retryAt))
 		return;
 	inputsFor = inputs;
 	std::string part[32];
@@ -544,9 +569,27 @@ void ViewModel::rebuild(World& w, const std::string& weaponId, const std::string
 	for (int s : kSlots)
 		key += part[s] + (glow[s] ? "*|" : "|");
 	key += ammoPiece;
-	u32 now = (u32)osGetTime();
+	u32 now = (u32)sysTimeMs();
 	if (key == builtFor && !(incomplete && now >= retryAt))
 		return;
+	// (what it doesn't have yet is read on a thread, the old arms shown until then: each sleeve of a shirt took 80 ms)
+	if (!builtFor.empty() && key != builtFor)
+	{
+		std::vector<std::string> need;
+		auto want = [&](const std::string& p) {
+			if (!p.empty() && !pieces.count(p) && !failedAt.count(p) && std::find(need.begin(), need.end(), p) == need.end())
+				need.push_back(p);
+		};
+		for (int s : kSlots)
+			want(part[s]);
+		if (arrowTrack)
+			want(ammoPiece);
+		if (!need.empty() && !piecesReady(w, set.skeletons[skel], -1 - skel, need))
+		{
+			inputsFor.clear();            // (looked at again next frame)
+			return;
+		}
+	}
 	builtFor = key;
 	incomplete = false;
 	retryAt = now + 3000;
@@ -588,7 +631,7 @@ void ViewModel::rebuild(World& w, const std::string& weaponId, const std::string
 	logf("viewmodel: %d meshes (%s)", (int)a.meshes.size(), key.c_str());
 }
 
-void ViewModel::warm(World& w, const std::string& weaponId, const std::string& shieldId)
+void ViewModel::warm(World& w, const std::string& weaponId, const std::string& shieldId, bool now)
 {
 	if (!ready)
 		return;
@@ -600,7 +643,13 @@ void ViewModel::warm(World& w, const std::string& weaponId, const std::string& s
 			continue;
 		auto fit = fp.items.find(w.game.modelId(*id));
 		if (fit != fp.items.end() && fit->second.slots.count(slot))
-			piece(w, fit->second.slots.at(slot).first);
+		{
+			const std::string& name = fit->second.slots.at(slot).first;
+			if (now)
+				piece(w, name);
+			else if (!name.empty() && !pieces.count(name))
+				warming.push_back(name);
+		}
 	}
 }
 

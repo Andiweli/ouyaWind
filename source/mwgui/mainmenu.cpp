@@ -1,5 +1,6 @@
 // The game menu (save, load, options, quit), death and the end
 #include <cmath>
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 
@@ -85,11 +86,16 @@ void Session::drawGameMenu()
 void Session::drawDeath()
 {
 	// Morrowind and OpenMW: death leads to loading a game, never a getting up again where one fell
-	header("You have died");
-	uiPanel(4, 24, 312, 150);
+	const bool wide = wideScreen();
 	bool haveSave = !deathSave.empty();
-	uiTextBox(scroll, 10, 30, 300, 140, haveSave ? "Load your last save, or choose another."
-		: deathAnySave ? "Choose a save to load." : "There is no save yet. Start over.", 0.5f, false);
+	const std::string words = haveSave ? "Load your last save, or choose another."
+		: deathAnySave ? "Choose a save to load." : "There is no save yet. Start over.";
+	if (!wide)
+	{
+		header("You have died");
+		uiPanel(4, 24, 312, 150);
+		uiTextBox(scroll, 10, 30, 300, 140, words, 0.5f, false);
+	}
 	std::vector<std::string> labels;
 	if (haveSave)
 		labels.push_back("Load last save");
@@ -97,7 +103,7 @@ void Session::drawDeath()
 		labels.push_back("Choose a save");
 	else
 		labels.push_back("Start over");
-	int b = buttonRow(labels, focus);
+	int b = wide ? wideChoices("You have died", words, labels) : buttonRow(labels, focus);
 	if (b >= 0 && labels[b] == "Load last save")
 	{
 		reloadPath = deathSave;
@@ -118,6 +124,13 @@ void Session::drawDeath()
 
 void Session::drawEnd()
 {
+	if (wideScreen())
+	{
+		if (wideChoices("Released", "You step out of the Census and Excise Office, a free " + std::string(w.stats.female ? "woman" : "man")
+			+ " in Vvardenfell.", { "Keep exploring" }) == 0)
+			closeScreen();
+		return;
+	}
 	header("Released");
 	std::string text = "You step out of the Census and Excise Office, a free " +
 		std::string(w.stats.female ? "woman" : "man") + " in Vvardenfell.\n\n" +

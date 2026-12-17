@@ -2,7 +2,7 @@
 
 // NPCs and creatures (OpenMW's ESM::NPC, ESM::Creature): services, travel, stats, AI
 #include "components/misc/atom.hpp"
-#include <3ds/types.h>
+#include "platform/sys.hpp"
 #include <vector>
 
 // Merchant services (NPC AIDT flags): which item types they trade

@@ -1,5 +1,8 @@
 // Bartering: the merchant's goods, offers and haggling
 #include <algorithm>
+#include "mwgui/brand.hpp"
+#include "platform/display.hpp"
+#include "platform/pad.hpp"
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -13,6 +16,11 @@
 // whichever side owes it: a sword sold for 5000 pays for one bought for 5000, whatever gold either side has
 void Session::drawBarter()
 {
+	if (wideScreen())
+	{
+		drawWideBarter();
+		return;
+	}
 	u32 keys = uiIn().down;
 	bool counting = barterCounting;
 	Ref& m = w.refs[barterRef];
@@ -144,7 +152,8 @@ void Session::drawBarter()
 		itemTip(o, barterSell ? &w.inventory[where[sel].second] : &state);
 	}
 	else if (!barterDeal.empty())
-		uiTextCentered(160, 194, 0.42f, col::textDim, "Y / X haggle, tap the total to type one, SELECT offers");
+		uiTextCentered(160, 194, 0.42f, col::textDim,
+			kOneScreen ? "Square / Triangle haggle, tap the total, Select offers" : "Y / X haggle, tap the total to type one, SELECT offers");
 	uiConsume(KEY_A | KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN);
 	// Haggling: Y / X (or - / +) lower or raise the offer 5% of the balance at a time, or a number is typed on the number
 	// pad (the merchant may refuse)
@@ -390,7 +399,8 @@ void Session::openBarter(int ref)
 	barterRef = ref;
 	barterSell = false;
 	barterDeal.clear();
-	barterCounting = false;
+	barterCounting = barterOffering = false;
+	containerGrid[0] = containerGrid[1] = UiGrid();
 	haggleOffer = -1;
 	list2 = UiList();
 	grid = UiGrid();

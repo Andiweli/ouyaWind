@@ -7,7 +7,7 @@
 0.3 0 0 0 0 SETSKILL:destruction:100
 0.3 0 0 0 0 ADDEFFECT:22:20:20:1:0:strength
 0.3 0 0 0 0 MAKESPELL:hurtstr
-1 0 0 0 0 CAST:mw3ds_test_hurtstr
+1 0 0 0 0 CAST:vwind_test_hurtstr
 3 0 0 0
 0.3 0 0 0 0 EXPECT:attrdamage:strength:ge:19
 0.3 0 0 0 0 SETMAGICKA:10

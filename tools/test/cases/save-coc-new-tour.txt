@@ -1,4 +1,4 @@
-# start: save:sdmc:/3ds/mw3ds/test_n3ds_balmora.sav
+# start: save:ux0:data/vitawind/test_n3ds_balmora.sav
 # needs: build/player-saves/test_n3ds_balmora.sav
 # data: bloodmoon
 # console: new

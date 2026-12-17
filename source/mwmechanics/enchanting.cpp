@@ -165,9 +165,9 @@ void Session::makeEnchantment(float points, int soul, float chance, int price)
 			+ std::to_string(e.min) + "_" + std::to_string(e.max) + "_" + std::to_string(e.duration) + "_"
 			+ std::to_string(e.range) + "_";
 	unsigned h = std::hash<std::string>()(key) % 1000000;
-	en.id = "mw3ds_ench_" + std::to_string(h);
+	en.id = "vwind_ench_" + std::to_string(h);
 	Object item = *bo;
-	item.id = "mw3ds_item_" + std::to_string(h);
+	item.id = "vwind_item_" + std::to_string(h);
 	item.iconBase = bo->iconBase.empty() ? Atom(bo->id) : bo->iconBase;
 	item.ench = en.id;
 	item.magic = true;

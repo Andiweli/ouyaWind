@@ -17,6 +17,6 @@
 0.1 0 0 0 0 SNAP:attr:strength
 0.1 0 0 0 0 ADDEFFECT:17:20:20:20:0:strength:0
 0.1 0 0 0 0 MAKESPELL:m1
-0.3 0 0 0 0 CAST:mw3ds_test_m1
+0.3 0 0 0 0 CAST:vwind_test_m1
 2.0 0 0 0
 0.1 0 0 0 0 EXPECT:attr:strength:ge:@-20.5+EXPECT:attr:strength:le:@-19.5

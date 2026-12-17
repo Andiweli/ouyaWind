@@ -34,7 +34,18 @@ struct BodyAct
 // its torch and weapon stay. Its textures join the cell's list. False (the library kept) when a piece couldn't load
 struct ActorDef;
 struct LoadedCell;
-bool npcDress(World& w, LoadedCell& l, Actor& a, const ActorDef& d, const std::vector<std::string>& items);
+// later: set when what it puts on is still being read from the card, on a thread (nothing changed: asked for again)
+bool npcDress(World& w, LoadedCell& l, Actor& a, const ActorDef& d, const std::vector<std::string>& items, bool* later = nullptr);
+// The thread that reads clothes and weapons has ended, what it read let go of (before the world goes)
+void npcPiecesStop(World& w);
+bool npcPiecesBusy();
+// Whether all these pieces are read, their bones those of sk (skeleton: its number, the first-person arms' below 0). Those
+// that aren't are asked for, to be read on a thread: ask again next frame, then pieceTake. Always true where there are no
+// threads (the PC's tests): pieceTake finds nothing and they are read as they are wanted
+struct Skeleton;
+struct FpPiece;
+bool piecesReady(World& w, const Skeleton& sk, int skeleton, const std::vector<std::string>& names);
+FpPiece* pieceTake(int skeleton, const std::string& name);
 struct Ref;
 // Its weapon and shield meshes made those of what it fights with (Ref::weapon, shield) where its library's differ
 void npcGear(World& w, LoadedCell& l, Actor& a, const Ref& r);
@@ -66,7 +77,8 @@ struct PlayerBody
 	bool wolf = false;                            // in wolf form: the werewolf's own model (rebuildWolf), its textures the cell's
 	int wolfCell = -1;                            // ... built in this cell
 
-	void rebuild(World& w, bool weaponOut);
+	// ahead: not shown yet, put together once a thread has read what it needs (else the first time waits for the card)
+	void rebuild(World& w, bool weaponOut, bool ahead = false);
 	void rebuildWolf(World& w);      // (re)dress when race, head, hair or equipment changed
 	// Animation from what the player does; place at feet, facing yaw
 	void update(World& w, float dt, float speed, bool swimming, bool sneaking, bool weaponOut, const BodyAct& act);

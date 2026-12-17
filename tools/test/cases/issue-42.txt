@@ -26,7 +26,7 @@
 # out of the crosshair, and the cast goes off later)
 30 0 0 0 0 WALKTO:scamp_creeper
 0.5 0 0 0 0 FACE:scamp_creeper
-0.3 0 0 0 0 CAST:mw3ds_test_zapcreeper
+0.3 0 0 0 0 CAST:vwind_test_zapcreeper
 5 0 0 0 0 UNTIL:refhealth:scamp_creeper:lt:@0
 0.3 0 0 0 0 EXPECT:refhealth:scamp_creeper:lt:@0
 0.3 0 0 0 0 EXPECT:refflee:scamp_creeper:eq:1

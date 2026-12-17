@@ -30,6 +30,6 @@
 3 0 0 0
 0.3 0 0 0 0 ADDEFFECT:3:20:20:30:0
 0.3 0 0 0 0 MAKESPELL:shieldme
-0.3 0 0 0 0 CAST:mw3ds_test_shieldme
+0.3 0 0 0 0 CAST:vwind_test_shieldme
 0.3 0 0 0 0 EXPECT:bodygroup:CastSelf+SHOT
 3 0 0 0

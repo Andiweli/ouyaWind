@@ -20,3 +20,10 @@ void distantFree();
 void distantUpdate(int gx, int gy, int radius);
 const std::vector<DistantCell>& distantCells();
 u32 distantBytes();                           // linear memory its built cells hold
+
+// What the hills hide: the same height grid looked over from the eye, how high the land rises in each direction by how far.
+// horizonLook when a view is drawn outdoors (worked out again once the eye has moved), then horizonHides for a world box:
+// true when land nearer than it stands higher than its top all along it. Unsure means false
+extern bool g_horizonCull;                    // (the test driver's HORIZON:off)
+void horizonLook(const float eye[3]);
+bool horizonHides(const float bmin[3], const float bmax[3]);

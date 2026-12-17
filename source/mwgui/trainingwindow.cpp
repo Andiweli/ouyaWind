@@ -1,5 +1,7 @@
 // Training a skill at an NPC
 #include <cmath>
+#include "mwgui/brand.hpp"
+#include "platform/pad.hpp"
 #include <cstdio>
 #include <cstring>
 #include "components/debug/debuglog.hpp"
@@ -81,6 +83,20 @@ void Session::drawTraining()
 		prices[j] = trainPrice(best[j]);
 		rows.push_back(skillName(w, best[j]) + " " + std::to_string(s.skills[best[j]]) + " -> "
 			+ std::to_string(s.skills[best[j]] + 1) + "   " + std::to_string(prices[j]) + "g");
+	}
+	if (wideScreen())
+	{
+		std::vector<Brand::Row> wide;
+		for (int j = 0; j < 3; j++)
+			wide.push_back({ skillName(w, best[j]) + "   " + std::to_string(s.skills[best[j]]) + " > " + std::to_string(s.skills[best[j]] + 1),
+				std::to_string(prices[j]) + " gold", -1, false, prices[j] > gold });
+		tip.clear();
+		const int did = wideService(w.game.gmst("strain", "Training") + ", " + def.name, "Gold: " + std::to_string(gold), wide, "Train, two hours", "", -1);
+		if (did == 0)
+			trainSkill(best[list2.selected]);
+		else if (did == 1)
+			barterRef = -1, screen = SCR_DIALOGUE;
+		return;
 	}
 	uiList(list2, 4, 24, 312, 176, rows, 0.5f, true);
 	int sel = list2.selected < 3 ? list2.selected : -1;

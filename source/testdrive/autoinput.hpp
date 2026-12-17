@@ -1,6 +1,6 @@
 #pragma once
 
-#include <3ds.h>
+#include "platform/sys.hpp"
 #include <citro3d.h>
 #include <string>
 #include <vector>
@@ -9,10 +9,10 @@
 #include "mwrender/renderingmanager.hpp"
 
 // ---- Test harness
-// sdmc:/3ds/mw3ds/autocam.txt: "x y z yawDeg pitchDeg" or "spawn" per line -> shot_NN.bmp each, then "autocam done".
-// sdmc:/3ds/mw3ds/autoinput.txt: "seconds moveX moveY lookX [jump] [KEYS]" per line, KEYS like A, B+DOWN,
+// ux0:data/vitawind/autocam.txt: "x y z yawDeg pitchDeg" or "spawn" per line -> shot_NN.bmp each, then "autocam done".
+// ux0:data/vitawind/autoinput.txt: "seconds moveX moveY lookX [jump] [KEYS]" per line, KEYS like A, B+DOWN,
 //   TAP:x:y (touch) - replayed as input; logs the player every 0.25 s and ends with shot.bmp.
-// sdmc:/3ds/mw3ds/autoshot: shot.bmp after 3 s.
+// ux0:data/vitawind/autoshot: shot.bmp after 3 s.
 
 struct ScriptedInput
 {
@@ -86,7 +86,7 @@ struct ScriptedInput
 	std::vector<std::string> actions; // GOD / WALKTO / KILL / ACTIVATE / PICKUP / EQUIP / EXPECT (testdrive/testdrive.hpp)
 	std::string startScript;          // STARTSCRIPT:name: a global script an earlier chapter would have started
 	bool saveLegacy = false;          // SAVEV1:name: the save in version 1 (every cell inside the JSON: old saves still load)
-	std::string saveAs, loadFrom;     // SAVE:name / LOAD:name: sdmc:/3ds/mw3ds/test_<name>.sav (the sweeps
+	std::string saveAs, loadFrom;     // SAVE:name / LOAD:name: ux0:data/vitawind/test_<name>.sav (the sweeps
 	                                  // start every quest from the same state)
 	int layout = -1;                  // CONTROLS:classic|xbox|skyrim|goldeneye|stylus: the button layout from this step on
 	// CONTROLS:classicpad|classicold: the Classic layout with the step's keys pressed as its own buttons (classicInput),
@@ -131,7 +131,7 @@ private:
 	ScriptedInput cur_;
 };
 
-// sdmc:/3ds/mw3ds/autoinput.txt's steps (none without the file)
+// ux0:data/vitawind/autoinput.txt's steps (none without the file)
 ScriptedSteps loadAutoinput();
 
 struct CamPose
@@ -140,7 +140,7 @@ struct CamPose
 	std::string cell;          // "" = stay in the current cell
 };
 
-// sdmc:/3ds/mw3ds/autocam.txt's poses ("spawn": where the game starts)
+// ux0:data/vitawind/autocam.txt's poses ("spawn": where the game starts)
 std::vector<CamPose> loadAutocam(const RenderCamera& spawn);
 
 // What a scripted run's steps set for the frame loop: the frame cap, the controls' layout, the view held at a spot,
