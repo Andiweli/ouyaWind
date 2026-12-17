@@ -19,7 +19,7 @@ include("${VITASDK}/share/vita.cmake" REQUIRED)
 set(VITA_APP_NAME "Vita-Wind")
 set(VITA_TITLEID "VWND00001")
 # The release's version (XX.YY, as the Vita shows it)
-set(VITA_VERSION "00.01")
+set(VITA_VERSION "01.00")
 # The extended memory budget (ATTRIBUTE2=12): the game's heap and the GPU's pools need more than a game's usual share
 set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
 
