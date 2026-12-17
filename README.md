@@ -5,7 +5,7 @@ library (GXM), reading Morrowind's own files. It runs on real hardware at 960 x 
 Balmora. It is under development: expect rough edges.
 
 > [!IMPORTANT]
-> **You need your own copy of Morrowind.** Nothing here contains its game files. What the converter makes from yours, and any
+> **You need your own copy of Morrowind** (the Steam version is recommended: it is the one this is tested with). Nothing here contains its game files. What the converter makes from yours, and any
 > build carrying it, is for you alone: never share it. An unofficial fan project, not affiliated with or endorsed by Bethesda
 > Softworks or ZeniMax Media.
 

@@ -264,7 +264,7 @@ def window(tk, filedialog, ttk):
         b.grid(row=row + 2, column=1, padx=(10, 0), sticky="we")
         return e, b
     widgets = [*field(2, "1. Your Morrowind folder", "The folder the game is installed in. It has Morrowind.exe and a folder named "
-                      "Data Files in it.", game, "Your Morrowind folder (the one with Data Files in it)")]
+                      "Data Files in it. The Steam version is recommended.", game, "Your Morrowind folder (the one with Data Files in it)")]
     note = label("", 11, ASH, height=2)
     note.config(anchor="nw")
     note.grid(row=5, column=0, sticky="nw", pady=(2, 18))
@@ -365,7 +365,7 @@ def terminal(a):
     ask = sys.stdin and sys.stdin.isatty() and not (a.morrowind and a.to)
     if ask:
         if not game:
-            print(f"Your Morrowind folder is the one with Morrowind.exe and Data Files in it.\n{example()}\n")
+            print(f"Your Morrowind folder is the one with Morrowind.exe and Data Files in it. The Steam version is recommended.\n{example()}\n")
             game = input("Your Morrowind folder (Enter alone: look for it): ").strip().strip('"')
         if not game:
             game = find_morrowind()

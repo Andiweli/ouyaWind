@@ -3,8 +3,8 @@ Vita-Wind Converter
 
 Makes the files Vita-Wind needs from your own copy of Morrowind. You do this once.
 
-You need Morrowind, from any shop, and about 4 GB of free space. Nothing has to be installed. (Tried with the Steam
-version; GOG's has the same files.)
+You need Morrowind and about 4 GB of free space. Nothing else has to be installed. The Steam version is recommended: it is
+the one this is tested with. Others, such as GOG's, should work too.
 
 1. Unzip it all (Windows: right-click the zip, Extract All), then start it:
      Windows   double-click Windows.bat. If Windows warns that it doesn't know the program: More info, then Run anyway.
