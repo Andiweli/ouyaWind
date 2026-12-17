@@ -17,7 +17,7 @@ Vita-Wind grew out of [MW3DS](https://github.com/3ds-conspiracy/mw3ds), a from-s
 the game's rules, its converter and its scripted tests come from there. The 3DS's graphics, sound, input and screens are
 replaced by the Vita's own. Many of Morrowind's rules were worked out against [OpenMW](https://openmw.org).
 
-The LiveArea pictures are those of the OpenMW Vita port, by standard republic.
+The LiveArea pictures are those of the OpenMW Vita port.
 
 ## License
 
