@@ -20,7 +20,6 @@ Writes into out/data/:
 """
 import argparse
 import faulthandler
-import zlib
 import json
 import math
 import os
@@ -33,11 +32,12 @@ from pathlib import Path
 import numpy as np
 
 import build_game
+import kit
 import dspadpcm
 from actors import write_skeletons
 from animlayers import npc_skeletons
 from convert_cell import EXTERIOR_SUN_DIR, Converter
-from crew import default_jobs, share_out
+from crew import default_jobs, pack, share_out
 from distant import build_distant
 from creature import resolve_leveled
 from firstperson import FirstPerson
@@ -192,16 +192,6 @@ def ref_owners(cell, leveled=()):
             cur["name"] = text(d).lower()
     return [dict(r["own"], **({"lev": r["name"]} if leveled and r.get("name") in leveled else {}))
             for r in refs if r["pos"] and not r["deleted"]]
-
-
-def compress_file(path):
-    """Lossless: 'MWZ1', u32 original size, zlib stream (source/components/files/zfile.cpp inflates on load)."""
-    data = path.read_bytes()
-    if data[:4] == b"MWZ1":
-        return
-    packed = zlib.compress(data, 9)
-    if len(packed) + 8 < len(data):
-        path.write_bytes(b"MWZ1" + struct.pack("<I", len(data)) + packed)
 
 
 def finite(x):
@@ -470,16 +460,13 @@ def door_dest(db, cell_xy, door_id, into_cell):
 _W = {}
 
 
-def _worker_init(max_tex, bounds, walk, weather_name):
+def _worker_init(folder, max_tex, walk, weather_name):
     from convert_cell import cell_file_name
-    db = load_db()
     arch = Archives()
-    ini = read_ini()
     textures = TextureSet(arch, max_tex, False)          # (requests only: the main pass encodes them)
-    _W["conv"] = Converter(db, arch, textures)
+    _W["conv"], _W["terrain"] = kit.load(folder, arch, textures)
     _W["known"] = set(_W["conv"].skel_index)
-    _W["db"], _W["walk"], _W["weather"] = db, walk, weather(ini, weather_name)
-    _W["bounds"], _W["terrain"], _W["file"] = bounds, None, cell_file_name
+    _W["walk"], _W["weather"], _W["file"] = walk, weather(read_ini(), weather_name), cell_file_name
 
 
 def _worker_cell(item):
@@ -491,9 +478,6 @@ def _worker_cell(item):
             file = _W["file"](item[1])
         else:
             _, gx, gy, walkable, name, file, share = item
-            if _W["terrain"] is None:
-                x0, y0, x1, y1 = _W["bounds"]
-                _W["terrain"] = Terrain(_W["db"], x0 - 1, y0 - 1, x1 + 1, y1 + 1)
             conv.exterior_cell(gx, gy, _W["terrain"], _W["walk"], _W["weather"], walkable, name, file, None, share)
     except Exception:
         return False
@@ -508,8 +492,12 @@ def _worker_cell(item):
     return True
 
 
-def parallel_cells(db, items, jobs, max_tex, bounds, walk, weather_name):
+def parallel_cells(db, conv, terrain, items, jobs, max_tex, walk, weather_name):
     t = time.time()
+    folder = conv.cache_dir / "kit"
+    kit.write(folder, db, conv, terrain)
+    for name in kit.LAND:
+        setattr(terrain, name, None)             # (600 MB; back below)
     print(f"cells on {jobs} processes: {len(items)} (the cache takes them; the main pass follows)", flush=True)
     # (what a cell takes goes by the objects in it, and something for being a cell: within 3% of a whole game's run. The
     # converter's window tells from it how long is left)
@@ -523,7 +511,9 @@ def parallel_cells(db, items, jobs, max_tex, bounds, walk, weather_name):
         if done - said[0] >= 10 or done == len(items):
             said[0] = done
             print(f"  {done}/{len(items)} cells, {share * 100:.2f}% of the work, {time.time() - t:.1f}s, {now} processes", flush=True)
-    ok = share_out(items, sizes, jobs, _worker_init, (max_tex, bounds, walk, weather_name), _worker_cell, step)
+    ok = share_out(items, sizes, jobs, _worker_init, (str(folder), max_tex, walk, weather_name), _worker_cell, step)
+    kit.land_back(folder, terrain)
+    kit.remove(folder)
     print(f"cells on {jobs} processes: {ok}/{len(items)} in {time.time() - t:.0f}s "
           f"({len(items) - ok} left to the main pass)", flush=True)
 
@@ -619,9 +609,14 @@ def main():
         items += [("e", gx, gy, x0 <= gx <= x1 and y0 <= gy <= y1, exterior_name(db, (gx, gy)), exterior_file((gx, gy)),
                    (gx, gy) in heavy)
                   for gy in range(y0 - 1, y1 + 2) for gx in range(x0 - 1, x1 + 2) if (gx, gy) != start_xy]
-        parallel_cells(db, items, jobs, args.max_tex, (x0, y0, x1, y1), walk, args.weather)
+        parallel_cells(db, conv, terrain, items, jobs, args.max_tex, walk, args.weather)
     cells = []
     print(f"converting {len(interiors)} interiors + {(x1 - x0 + 3) * (y1 - y0 + 3)} exterior cells", flush=True)
+    # The movies meanwhile: what follows takes one core, and ffmpeg has the others
+    movies = None
+    if vita.VITA:
+        from concurrent.futures import ThreadPoolExecutor
+        movies = ThreadPoolExecutor(1).submit(vita.movies, DATA_FILES.parent if DATA_FILES.suffix else DATA_FILES, OUT)
     failed = []                            # cells that didn't convert: left out, reported at the end
     count = len(interiors) + (x1 - x0 + 3) * (y1 - y0 + 3)
 
@@ -988,7 +983,7 @@ def main():
     if vita.VITA:
         # (MP4s beside the data, which the Vita's own decoder plays: the game looks for them by name)
         game["movies"] = {}
-        print(f"  movies: {vita.movies(DATA_FILES.parent if DATA_FILES.suffix else DATA_FILES, OUT)}")
+        print(f"  movies: {movies.result()}", flush=True)
     else:
         from movies import build_movies
         game["movies"] = {k: {"file": v["file"], "sound": v["sound"]}
@@ -1128,12 +1123,7 @@ def main():
     print("  game data sections (KB): " + ", ".join(f"{n} {k}" for k, n in [(k, n) for n, k in sizes][:6]))
     packed = [OUT / "game.json", *split, *(p for p in (OUT / "cells").glob("*") if p.is_file()), *(OUT / "cells" / "actors").rglob("*.aml"), *(OUT / "fp").glob("*")]
     before = sum(p.stat().st_size for p in packed)
-    # (zlib lets go of Python's lock: threads share it out)
-    from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
-        for k, _ in enumerate(pool.map(compress_file, packed)):
-            if k % 500 == 0:
-                print(f"  packed {k}/{len(packed)}", flush=True)
+    pack(packed, jobs)
     after = sum(p.stat().st_size for p in packed)
     print(f"zlib: cells + fp + game.json {before // 1024} KB -> {after // 1024} KB")
     size = lambda p: sum(x.stat().st_size for x in p.rglob("*") if x.is_file()) // 1024 if p.exists() else 0

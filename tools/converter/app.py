@@ -25,7 +25,7 @@ sys.path.insert(0, str(CONVERT))
 import crew                             # how many processes convert cells (tools/convert/crew.py)
 
 MADE = "vitawind"                       # the folder made, as it goes on the card: ux0:data/vitawind
-NEED_GB = 4                             # free space: 1.2 GB kept, as much again while it works
+NEED_GB = 7                             # free space: 2 GB kept, three times that while it works
 
 
 # ---- Morrowind
@@ -125,12 +125,16 @@ def addons(folder):
 # ---- converting
 
 # What the converter says as a step begins, what is shown for it, and the seconds it took in a run of the whole game on the
-# Mac it was timed on; the world, before them, got WORLD_RATE of its work done a second there with each process
-WORLD_RATE = 0.00149
-STEPS = [("  placed 0/", "Putting the world together", 15), ("placeable at", "Reading the characters", 5),
-         ("skeletons:", "Reading the conversations", 8), ("  travel:", "Preparing the effects", 17),
-         ("particle pieces", "Drawing the map", 16), ("  movie 1/", "Converting the movies", 45),
-         ("  movies:", "Saving the pictures", 1), ("  packed 0/", "Packing", 31), ("zlib:", "Finishing", 6)]
+# Mac it was timed on; the world, before them, got WORLD_RATE of its work done a second there with each process. The movies
+# are made meanwhile, in MOVIES seconds: the step WAIT is what is left of them then
+WORLD_RATE = 0.0016
+MOVIES = 60
+STEPS = [("  placed 0/", "Putting the world together", 20), ("placeable at", "Reading the characters", 6),
+         ("skeletons:", "Reading the conversations", 10), ("  travel:", "Preparing the effects", 21),
+         ("particle pieces", "Drawing the map", 16), ("distant land:", "Converting the movies", 0),
+         ("  movies:", "Saving the pictures", 2), ("  packed 0/", "Packing", 9), ("zlib:", "Finishing", 7),
+         ("  copied 0/", "Copying Morrowind's own sounds and pictures", 5)]
+WAIT = 5
 
 
 class Estimate:
@@ -146,6 +150,7 @@ class Estimate:
         self.worked = 0.0                       # processes x seconds
         self.slow = 1.0                         # this computer's time for what took the Mac 1
         self.step, self.part, self.took = -1, 0.0, []    # the step it is at, how far into it, (here, on the Mac) of those done
+        self.film = None                        # when the movies began, the share of them done, when that was said
         self.end, self.asked, self.shown = None, now, 0.0
 
     def line(self, line, now):
@@ -163,12 +168,14 @@ class Estimate:
             self.last, self.text = now, "Building the world"
             self.jobs = int(re.search(r"\d+", line)[0])
             self.recent = []                    # (from the first places on: the processes take a while to start)
-        elif m := re.match(r"  (?:placed|packed) (\d+)/(\d+)|  movie .* (\d+)% done", line):
-            self.part = int(m[3]) / 100 if m[3] else int(m[1]) / max(1, int(m[2]))
+        elif m := re.match(r"  (?:placed|packed|copied) (\d+)/(\d+)", line):
+            self.part = int(m[1]) / max(1, int(m[2]))
+        elif m := re.match(r"  movie .* (\d+)% done", line):
+            self.film = (self.film[0] if self.film else now, int(m[1]) / 100, now)
         for k in range(self.step + 1, len(STEPS)):
             if line.lstrip().startswith(STEPS[k][0].lstrip()):
-                if self.step >= 0:
-                    self.took.append((now - self.step_at, sum(s[2] for s in STEPS[self.step:k])))
+                if self.step >= 0 and WAIT not in range(self.step, k):
+                    self.took.append((now - self.step_at, sum(s[2] for s in STEPS[self.step:k]), STEPS[self.step][1]))
                 self.step, self.step_at, self.text = k, now, STEPS[k][1]
                 if not line.startswith("  placed"):
                     self.part = 0.0
@@ -176,6 +183,7 @@ class Estimate:
     def left(self, now):
         here, mac = (sum(t[k] for t in self.took) for k in (0, 1))
         slow = here / mac if mac >= 15 else self.slow
+        after = sum(s[2] for s in STEPS[WAIT + 1:]) * slow
         if self.step < 0:
             (_, w0, j0), (_, w1, j1) = (self.recent[0], self.recent[-1]) if self.recent else ((0, 0, 0), (0, 0, 0))
             if w1 - w0 < 0.03 or j1 <= j0:
@@ -183,7 +191,11 @@ class Estimate:
             return (1 - self.world) / ((w1 - w0) / (j1 - j0) * self.jobs) + sum(s[2] for s in STEPS) * slow
         gone, whole = now - self.step_at, STEPS[self.step][2] * slow
         rest = gone * (1 - self.part) / self.part if self.part > 0.1 else max(whole - gone, 0.1 * whole)
-        return rest + sum(s[2] for s in STEPS[self.step + 1:]) * slow
+        if self.step > WAIT:
+            return rest + sum(s[2] for s in STEPS[self.step + 1:]) * slow
+        began, done, told = self.film or (now, 0.0, now)
+        film = (told - began) / done - (now - began) if done > 0.1 else MOVIES * slow - (now - began)
+        return max(rest + sum(s[2] for s in STEPS[self.step + 1:WAIT]) * slow if self.step < WAIT else 0, film, 1) + after
 
     def says(self, now):
         """(what it does, share of the whole, what is left in words or "")"""
@@ -199,6 +211,11 @@ class Estimate:
         left = max(3.0, self.end - now)
         self.shown = max(self.shown, min(0.995, (now - self.began) / (now - self.began + left)))
         return self.text, self.shown, "less than a minute left" if left < 55 else f"about {int(left / 60 + 0.75)} min left"
+
+
+# Of Data Files, what the Vita has no use for: the models (all in the converted cells), the movies in a format it can't play, the
+# plugins (read into the converted records)
+NOT_COPIED = ("meshes", "video", ".esm", ".esp", ".ess", ".omwaddon", ".omwgame", ".nif", ".bik")
 
 
 class Conversion:
@@ -249,6 +266,11 @@ class Conversion:
                 step(self.how)
             code = self.proc.wait()
         self.wanted.unlink(missing_ok=True)
+        if not self.stopped and not code and (self.out / "converted.txt").is_file():
+            try:
+                self.copy_files(step)
+            except OSError as e:
+                self.error = f"Morrowind's own files couldn't be copied: {e}"
         if self.stopped:
             self.error = "Stopped. Convert again to go on from there."
         elif code or not (self.out / "converted.txt").is_file():
@@ -260,12 +282,34 @@ class Conversion:
                 shutil.rmtree(self.out.parent / name, ignore_errors=True)
             # (of all it said, what each step took stays: how good the time it showed was on this computer)
             how, now = self.how, time.time()
-            steps = [(STEPS[k][1], a, b) for k, (a, b) in enumerate(how.took)] + [(STEPS[how.step][1], now - how.step_at, STEPS[how.step][2])]
+            steps = how.took + [(now - how.step_at, STEPS[how.step][2], STEPS[how.step][1])]
             self.log.write_text(
                 f"Converted in {took(now - how.began)}.\n{platform.platform()}, {crew.most_jobs()} cores, {self.jobs} used at the end, "
                 f"{crew.free_mb() or 0} MB of memory free now\n\nThe world: {how.worked:.0f} s x processes (this computer / the "
-                f"Mac: {how.slow:.2f})\n" + "".join(f"{name}: {a:.0f} s ({b} s on the Mac)\n" for name, a, b in steps), encoding="utf-8")
+                f"Mac: {how.slow:.2f})\n" + "".join(f"{name}: {a:.0f} s ({b} s on the Mac)\n" for a, b, name in steps), encoding="utf-8")
         return not self.error
+
+    def copy_files(self, step):
+        """What the game reads of Morrowind as it is (its archives with the pictures, the sounds, the music, what mods laid
+        there) into Data Files beside data: one folder is all there is to copy to the Vita."""
+        data, to = entry(self.game, "Data Files"), self.out.parent / "Data Files"
+        files = [p for p in sorted(data.rglob("*")) if p.is_file() and not p.name.startswith(".")
+                 and p.relative_to(data).parts[0].lower() not in NOT_COPIED and p.suffix.lower() not in NOT_COPIED]
+        whole, done = sum(p.stat().st_size for p in files) or 1, 0
+        self.how.line(f"  copied 0/{whole}", time.time())
+        for p in files:
+            here = to / p.relative_to(data)
+            # (there already, from a conversion before)
+            if not here.is_file() or here.stat().st_size != p.stat().st_size:
+                here.parent.mkdir(parents=True, exist_ok=True)
+                with open(p, "rb") as f, open(here, "wb") as g:
+                    while block := f.read(4 << 20):
+                        if self.stopped:
+                            return
+                        g.write(block)
+            done += p.stat().st_size
+            self.how.line(f"  copied {done}/{whole}", time.time())
+            step(self.how)
 
     def stop(self):
         self.stopped = True
@@ -300,11 +344,20 @@ def problem(game, to):
     return None
 
 
-def after(to, game):
+def after(to):
     """What to do with it."""
-    return (f"Copy this folder to the Vita's memory card, so that it becomes ux0:data/{MADE}:\n\n    {Path(to) / MADE}\n\n"
-            f"Copy Morrowind's own files too, so that they become ux0:data/{MADE}/Data Files (not needed with OpenMW's Vita port "
-            f"installed: its copy is used):\n\n    {entry(game, 'Data Files')}\n\nVitaShell copies over USB: press Select in it.")
+    return (f"Everything the game needs is in one folder:\n\n    {Path(to) / MADE}\n\nCopy that folder into ux0:data on your Vita (in "
+            f"VitaShell, press Select to connect over USB). Then install vitawind.vpk and start Vita-Wind.")
+
+
+def show(folder):
+    """The folder, in the system's file window."""
+    if os.name == "nt":
+        subprocess.Popen(["explorer", "/select,", str(folder)])
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(folder)])
+    else:
+        subprocess.Popen(["xdg-open", str(Path(folder).parent)])
 
 
 def took(seconds):
@@ -375,8 +428,20 @@ def window(tk, filedialog, ttk):
     state.grid(row=11, column=0, columnspan=2, sticky="w", pady=(16, 4))
     bar = ttk.Progressbar(app, style="Gold.Horizontal.TProgressbar", maximum=1.0, length=640)
     bar.grid(row=12, column=0, columnspan=2, sticky="we")
-    go = ttk.Button(app, text="Convert", style="Go.TButton")
-    go.grid(row=13, column=0, columnspan=2, pady=(18, 0))
+    buttons = tk.Frame(app, bg=NIGHT)
+    buttons.grid(row=13, column=0, columnspan=2, pady=(18, 0))
+    go = ttk.Button(buttons, text="Convert", style="Go.TButton")
+    go.grid(row=0, column=1)
+    # (once there is something to show: then that is the thing to press, and converting again the other one)
+    folder = ttk.Button(buttons, text="Open folder", style="Go.TButton", command=lambda: show(Path(now["made"]) / MADE))
+
+    def finished(on):
+        now["made"] = to.get() if on else None
+        go.config(text="Convert again" if on else "Convert", style="TButton" if on else "Go.TButton")
+        if on:
+            folder.grid(row=0, column=0, padx=(0, 14))
+        else:
+            folder.grid_remove()
     app.columnconfigure(0, weight=1, minsize=610)
     now = {"job": None, "began": 0.0, "done": None, "cores": crew.default_jobs()}
 
@@ -391,17 +456,17 @@ def window(tk, filedialog, ttk):
         more.config(state="normal" if n < crew.most_jobs() and world else "disabled")
         free = crew.free_mb()
         if not world:
-            room.config(text="The rest is done by one.", fg=ASH)
+            room.config(text="Nearly there: the rest uses what it needs.", fg=ASH)
         elif free is None:
-            room.config(text="More is faster. Each needs about 2 GB of memory.", fg=ASH)
+            room.config(text="More is faster, fewer leaves more for other programs.", fg=ASH)
         elif job:
             # (what is free is what those at work have left)
-            room.config(text=f"{free / 1000:.1f} GB of memory free." + (" That may be too many." if free < 1500 else " You can change it now."),
-                        fg=GOLD if free < 1500 else ASH)
+            room.config(text=f"Memory is short: {free / 1000:.1f} GB is free." if free < 1000 else "You can change it while it works.",
+                        fg=GOLD if free < 1000 else ASH)
         else:
             fit = crew.jobs_with_room(free)
-            room.config(text=f"More is faster. Each needs about 2 GB of memory: {free / 1000:.0f} GB is free, enough for {fit}.",
-                        fg=GOLD if n > fit else ASH)
+            room.config(text="More is faster, fewer leaves more for other programs." if n <= fit else
+                        f"There is memory for about {fit}: {free / 1000:.1f} GB is free.", fg=ASH if n <= fit else GOLD)
 
     def watch():
         change()
@@ -431,7 +496,9 @@ def window(tk, filedialog, ttk):
     def busy(on):
         for x in widgets:
             x.configure(state="disabled" if on else "normal")
-        go.config(text="Stop" if on else "Convert")
+        finished(False)
+        if on:
+            go.config(text="Stop")
 
     def tick():
         job = now["job"]
@@ -447,7 +514,8 @@ def window(tk, filedialog, ttk):
         busy(False)
         if now["done"]:
             bar["value"] = 1.0
-            state.config(text=f"Done in {took(gone)}.\n\n" + after(to.get(), morrowind(game.get())), fg=BONE)
+            state.config(text=f"Done in {took(gone)}. " + after(to.get()), fg=BONE)
+            finished(True)
         else:
             bar["value"] = 0.0
             state.config(text=job.error, fg=GOLD)
@@ -523,7 +591,7 @@ def terminal(a):
         sys.exit("Stopped.")
     if not ok:
         sys.exit(job.error)
-    print(f"Done in {took(time.time() - began)}.\n\n{after(to, game)}")
+    print(f"Done in {took(time.time() - began)}. {after(to)}")
 
 
 def main():
@@ -531,7 +599,7 @@ def main():
     ap.add_argument("--morrowind", help="the Morrowind folder: the one with Data Files in it")
     ap.add_argument("--to", help="where the vitawind folder is made")
     ap.add_argument("--towns", help="only the land round these towns (Balmora,Seyda Neen): a quick try")
-    ap.add_argument("--jobs", type=int, default=0, help="processor cores to use (each needs about 2 GB of memory)")
+    ap.add_argument("--jobs", type=int, default=0, help="processor cores to use")
     ap.add_argument("--no-window", action="store_true")
     a = ap.parse_args()
     if not (a.no_window or a.morrowind or a.to):

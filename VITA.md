@@ -71,19 +71,17 @@ buffer comes out of CDRAM first, so `Gxm::startLibrary` runs before the pools ar
 
 ## Install and run
 
-1. Install `vitawind.vpk` with VitaShell.
-2. Copy Morrowind's `Data Files` folder (its `.bsa` archives, and the loose files mods add) to
-   `ux0:data/vitawind/Data Files`. The `Meshes` folder isn't needed.
-   With OpenMW's Vita port installed you can skip this: without a folder of its own, Vita-Wind reads
-   `ux0:data/openmw/Data Files`, and never writes to it.
-3. Convert your Morrowind with Vita-Wind Converter, on a Windows, Mac or Linux computer. It comes with each release
+1. Convert your Morrowind with Vita-Wind Converter, on a Windows, Mac or Linux computer. It comes with each release
    (`Vita-Wind-Converter.zip`): unpack it and open `Windows.bat`, `Mac.command` or `Linux.sh`. Nothing has to be installed
    first: it fetches a Python of its own into its folder ([uv](https://github.com/astral-sh/uv), checked by its SHA-256). You
    choose your Morrowind folder (the one with `Data Files` in it), or "Find it for me" looks in the usual places of Steam and
-   GOG. The Steam version is recommended: it is the one this is tested with. Copy the `vitawind` folder it makes to
-   `ux0:data`, so that there is a `ux0:data/vitawind/data/game.json`. The whole game with both add-ons is about 1.2 GB.
-4. Start Vita-Wind. When something is missing, cut short or a folder too deep, it says what and what to do
-   (`mwgui/setupscreen.cpp`). The first start counts the converted files, about four seconds.
+   GOG. The Steam version is recommended: it is the one this is tested with.
+2. Copy the `vitawind` folder it makes into `ux0:data`. It holds all the game needs, about 2 GB: `data`, what the converter
+   made, and `Data Files`, Morrowind's own archives, sounds and music (and any loose files mods added), read as they are.
+3. Install `vitawind.vpk` with VitaShell and start it. When something is missing, cut short or a folder too deep, it says what
+   and what to do (`mwgui/setupscreen.cpp`). The first start counts the converted files, about four seconds.
+
+(Without a `Data Files` of its own the game reads that of OpenMW's Vita port, where it is installed, and never writes to it.)
 
 ### Converting from the repository
 
@@ -92,7 +90,7 @@ environment) set to your Morrowind folder:
 
 ```sh
 python tools/vita/convert.py                                   # Seyda Neen, Balmora and the land between
-python tools/vita/convert.py --world --tribunal --bloodmoon    # the whole game: about 5 minutes on a recent Mac
+python tools/vita/convert.py --world --tribunal --bloodmoon    # the whole game: about 3 minutes on a recent Mac
 python tools/converter/pack.py                                 # the download for players: build/release
 ```
 
@@ -118,7 +116,8 @@ The log is `ux0:data/vitawind/log.txt`. A stall writes `watchdog.txt` next to it
 
 ### Saves from OpenMW
 
-The saves of OpenMW's Vita port (`ux0:data/openmw/saves`) are listed under Load game as "OpenMW: ...". Picking one turns it
+Saves of OpenMW (`.omwsave`) copied to `ux0:data/vitawind/saves` are listed under Load game as "OpenMW: ...", and so are those
+of its Vita port, where it is installed (`ux0:data/openmw/saves`). Picking one turns it
 into this game's in memory; the original is only read (`mwstate/omwsave.cpp`, and `World::saveGame` refuses that folder).
 The autosave there was is kept among the saves first, then the character brought over becomes the autosave.
 

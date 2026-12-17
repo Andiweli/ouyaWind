@@ -3,19 +3,19 @@ window, tools/converter/app.py), one that dies (out of memory) costs its two cel
 """
 import os
 import re
+import struct
 import sys
-import time
+import zlib
 from collections import deque
 from pathlib import Path
 
-# A worker's caches (parsed models, actor libraries, the textures asked for) only grow: one measured 0.75 GB after
-# loading and 1.5 GB after 120 cells, 1.9 GB after 350. So each is replaced after CHUNKS chunks of cells (the new one loads
-# the ESM again, a few seconds), and they are counted at WORKER_MB each, with the main process's share and some room for the
-# rest of the PC kept free. Counted at 1.5 GB with no end to the growth, a PC with many threads ran out of memory (issue 145).
-CHUNKS = 50
+# A worker takes some 300 MB (kit.py; each loaded the whole game for itself once, 2 GB and more, and a PC with many threads ran
+# out of memory: issue 145). They are counted at WORKER_MB each, with the main process's share (1.2 GB) and some room for the
+# rest of the PC kept free. Each is replaced after CHUNKS chunks of cells, whatever may have piled up in it.
+CHUNKS = 200
 CHUNK = 2
-WORKER_MB = 2000
-KEEP_FREE_MB = 4000
+WORKER_MB = 400
+KEEP_FREE_MB = 2200
 
 
 def free_mb():
@@ -91,6 +91,25 @@ def _work(pipe, init, init_args, work):
         if chunk is None:
             return
         pipe.send(sum(bool(work(item)) for item in chunk))
+
+
+def pack(paths, jobs):
+    """compress(path) for each in `jobs` processes: thousands of small files, which threads take turns at."""
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(jobs_wanted(jobs)) as pool:
+        for k, _ in enumerate(pool.map(compress, paths, chunksize=50)):
+            if k % 500 == 0:
+                print(f"  packed {k}/{len(paths)}", flush=True)
+
+
+def compress(path):
+    """Lossless: 'MWZ1', u32 original size, zlib stream (source/components/files/zfile.cpp inflates on load)."""
+    data = path.read_bytes()
+    if data[:4] == b"MWZ1":
+        return
+    packed = zlib.compress(data, 7)                # (9 is no smaller here, and takes five times as long)
+    if len(packed) + 8 < len(data):
+        path.write_bytes(b"MWZ1" + struct.pack("<I", len(data)) + packed)
 
 
 def share_out(items, sizes, jobs, init, init_args, work, step):

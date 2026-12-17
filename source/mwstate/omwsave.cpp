@@ -540,13 +540,19 @@ bool omwIs(const std::string& path)
 std::vector<std::string> omwSaves()
 {
 	std::vector<std::string> folders, out;
-	if (DIR* d = opendir(kOmwSaveDir))
-	{
-		while (dirent* e = readdir(d))
-			if (e->d_name[0] != '.')
-				folders.push_back(std::string(kOmwSaveDir) + "/" + e->d_name);
-		closedir(d);
-	}
+	for (const char* dir : { kOmwSaveDir, kOmwSavesCopied })
+		if (DIR* d = opendir(dir))
+		{
+			while (dirent* e = readdir(d))
+			{
+				const std::string path = std::string(dir) + "/" + e->d_name;
+				if (omwIs(path))
+					out.push_back(path);
+				else if (e->d_name[0] != '.' && (strlen(e->d_name) < 5 || !strstr(e->d_name, ".json")))
+					folders.push_back(path);       // (not our own saves beside them)
+			}
+			closedir(d);
+		}
 	for (auto& f : folders)
 		if (DIR* d = opendir(f.c_str()))
 		{

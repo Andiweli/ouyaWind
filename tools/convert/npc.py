@@ -10,6 +10,7 @@ import struct
 
 import numpy as np
 
+from kit import MODELS_KEPT, Models
 from meshes import extract_shapes, nif_local, ref_matrix
 from mwfiles import text
 from nif import Nif
@@ -128,33 +129,37 @@ _glows = None
 def enchant_glow(rec):
     """The colour an enchanted item glows in (0xRRGGBB, its enchantment's first effect's colour, as the game's
     GameData::enchantGlow), 0 when it isn't enchanted."""
-    global _glows
     ench = rec.zstr("ENAM") if rec is not None else None
-    if not ench:
-        return 0
+    return glows().get(ench.lower(), 0) if ench else 0
+
+
+def glows(records=None):
+    """{enchantment: its glow}, found out once. records: the game's MGEF and ENCH, when they are at hand."""
+    global _glows
     if _glows is None:
         from mwfiles import read_game
         rgb, first = {}, {}
-        for r in read_game({"MGEF", "ENCH"}):
+        for r in records or read_game({"MGEF", "ENCH"}):
             if r.tag == "MGEF":
                 c = struct.unpack_from("<iii", r.get("MEDT"), 12)
                 rgb[struct.unpack("<i", r.get("INDX"))[0]] = (min(255, c[0]) << 16) | (min(255, c[1]) << 8) | min(255, c[2])
             elif r.get("ENAM"):
                 first[r.id.lower()] = struct.unpack_from("<h", r.get("ENAM"))[0]
         _glows = {k: rgb.get(e, 0) for k, e in first.items()}
-    return _glows.get(ench.lower(), 0)
+    return _glows
 
 
 class NpcBuilder:
     def __init__(self, arch, objects, races, bodies, db=None):
         self.arch, self.objects, self.races, self.bodies = arch, objects, races, bodies
         self.db = db                    # for the weapon they fight with (npcstats)
-        self.nifs, self.skeletons = {}, {}
+        self.nifs, self.skeletons = Models(MODELS_KEPT), {}
 
     def nif(self, path):
         key = path.lower()
         if key not in self.nifs:
-            self.nifs[key] = Nif(self.arch.read(key)) if self.arch.exists(key) else None
+            data = self.arch.read(key) if self.arch.exists(key) else b""
+            return self.nifs.put(key, Nif(data) if data else None, len(data))
         return self.nifs[key]
 
     def skeleton(self, path):

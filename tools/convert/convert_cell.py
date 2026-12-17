@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from kit import MODELS_KEPT, MODELS_KEPT_MAIN, Models
 from mwfiles import OVERLAYS, cell_refs, content_key, fixed_utf8, safe_name
 from meshes import (FLAG_BLEND, FLAG_DECAL, FLAG_RISE, FLAG_SCROLL, FLAG_TEST, FLAG_TWO_SIDED,
                     collision_triangles, extract_shapes, find_node, ref_matrix)
@@ -856,13 +857,28 @@ def moving_objects(db):
 class Converter:
     """Shared state for converting every cell of a level: the texture set and caches."""
 
-    def __init__(self, db, arch, textures):
+    def __init__(self, db, arch, textures, kit=None):
+        """kit: kit.py's, in a cell process: what the main one found out about the game, and the skeletons' bones alone."""
         self.db, self.arch, self.textures = db, arch, textures
         objects = db["objects"]
         self.npcs = NpcBuilder(arch, objects, db["RACE"], [r for r in objects.values() if r.tag == "BODY"], db)
         self.creatures = CreatureBuilder(arch, self.npcs, db)
-        self.nif_cache = {}
+        kept = MODELS_KEPT if kit else MODELS_KEPT_MAIN
+        self.nif_cache, self.npcs.nifs = Models(kept), Models(kept)
         self.skeletons, self.skel_index = [], {}     # shared by every cell (cells/skeletons.skl)
+        self.cache_dir = OUT.parent / "cell_cache" / OUT.name
+        self.cached = 0
+        self.libraries = set()                        # actor library files written this run
+        self.library_bytes = {}                       # record id -> its library meshes' size in the console's memory
+        self.actor_skeleton = {}                      # record id -> skeleton path (its library is named after it)
+        if kit:
+            self.__dict__.update(kit["found"])
+            for path, index, pose in kit["bones"]:
+                self.skel_index[path] = len(self.skeletons)
+                self.skeletons.append({"index": index})
+                if pose is not None:
+                    self.npcs.skeletons[path] = pose
+            return
         self.dynamic = moving_objects(db)
         from particles import animated_collision_objects, world_fx_kinds
         self.world_fx = world_fx_kinds(db, arch)
@@ -873,7 +889,6 @@ class Converter:
                               if re.search(r"\b(set|mod)waterlevel\b", src or "", re.I)}
         # Cell cache: a cell whose references, settings and converter code are unchanged since the last
         # run isn't converted again (out/cell_cache/<data folder>/<file>.json holds what convert returned)
-        self.cache_dir = OUT.parent / "cell_cache" / OUT.name
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         tools = Path(__file__).parent
         code = b"".join((tools / f).read_bytes() for f in ("convert_cell.py", "meshes.py", "nif.py", "actors.py",
@@ -889,10 +904,6 @@ class Converter:
         registry = self.cache_dir / "skeletons.json"
         for path in (json.loads(registry.read_text()) if registry.exists() else []):
             self.skeleton(path)
-        self.cached = 0
-        self.libraries = set()                        # actor library files written this run
-        self.library_meshes = {}                      # record id -> its library meshes
-        self.actor_skeleton = {}                      # record id -> skeleton path (its library is named after it)
 
     @staticmethod
     def library_path(rec_id):
@@ -916,7 +927,7 @@ class Converter:
                                    for m, s in zip(meshes, [s for s in shapes if "raw" in s])])
             write_actor_library(out, merged, [m.get("tex_name", "") for m in merged])
             self.libraries.add(rel)
-            self.library_meshes[rec_id] = merged
+            self.library_bytes[rec_id] = sum(len(m["pos"]) * VERTEX.itemsize + len(np.asarray(m["tris"]).ravel()) * 2 for m in merged)
         return rel
 
     def spawn_library(self, rec):
@@ -945,12 +956,17 @@ class Converter:
     def number_skeletons(self):
         """Every skeleton of the records a number, in an order that is always the same, kept where the cell processes
         (level.py) find it: one a process numbered by itself means another skeleton to the others."""
+        missing = set()
         for key in sorted(self.db["objects"]):
             rec = self.db["objects"][key]
             path = self.npcs.skeleton_path(rec) if rec.tag == "NPC_" else \
                 self.creatures.skeleton_path(rec) if rec.tag == "CREA" else None
-            if path and self.npcs.nif(path) is not None:
-                self.skeleton(path)
+            if path and path not in self.skel_index and path not in missing:
+                if self.npcs.nif(path) is None:
+                    missing.add(path)
+                else:
+                    self.skeleton(path)
+        self.npcs.nifs.clear()                # (half a gigabyte of animations, while the others work)
         self.save_cache()
 
     def save_cache(self):
@@ -1006,7 +1022,8 @@ class Converter:
         key = model.lower()
         if key not in self.nif_cache:
             try:
-                nif = Nif(self.arch.read("meshes\\" + key))
+                data = self.arch.read("meshes\\" + key)
+                nif = Nif(data)
                 # A placed object's root node transform doesn't count (as in the game: the reference's own
                 # position and turn stand in for it): some Dwemer corridor pieces carry a 90 degree rotation,
                 # which turned them and left holes in the floor, and ex_dae_ruin_01 a 1018 unit drop that
@@ -1020,10 +1037,10 @@ class Converter:
                         b["rotation"] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
                         b["translation"] = [0.0, 0.0, 0.0]
                         b["scale"] = 1.0
-                self.nif_cache[key] = nif
+                self.nif_cache.put(key, nif, len(data))
             except Exception as e:
                 print(f"  skip mesh {model}: {e}")
-                self.nif_cache[key] = None
+                self.nif_cache.put(key, None, 0)
         return self.nif_cache[key]
 
     def interior(self, cell_name, spawn=None, weather=None):
@@ -1397,7 +1414,7 @@ class Converter:
             tint, lamp = light_tint(place[:3, 3] + [0.0, 0.0, 64.0], lights, ambient, sun)
             act_out.append({"ref": a["ref"], "skeleton": skel_index[path], "place": place, "idle": a["idle"],
                             "lib": self.actor_library(a["id"], a["shapes"], sk),
-                            "meshes": self.library_meshes[a["id"]],     # (for the memory estimate below)
+                            "bytes": self.library_bytes[a["id"]],     # (for the memory estimate below)
                             "tint": tint, "lamp": lamp})
         # (and the light there without lamps: people placed while playing, lit as a placement is)
         write_actor_placements(base.with_suffix(".act"), act_out, light_tint(np.zeros(3), [], ambient, sun)[0])
@@ -1413,7 +1430,6 @@ class Converter:
         # Linear memory the 3DS needs for this cell's buffers (textures are added by the caller)
         buf = lambda bs: sum(len(b["verts"]) * 16 + len(b["idx"]) * 2 for b in bs)
         geometry = buf(batches) + buf(sky) + sum(buf(d["batches"]) for d in door_meshes) + shared_bytes(shared) + \
-            sum(len(m["pos"]) * VERTEX.itemsize + len(np.asarray(m["tris"]).ravel()) * 2
-                for a in act_out for m in a["meshes"])
+            sum(a["bytes"] for a in act_out)
         return {"refs": ref_out, "npcs": npc_recs, "file": base.name, "textures": tex_names,
                 "geometry_bytes": geometry}

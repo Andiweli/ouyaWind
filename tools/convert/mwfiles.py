@@ -657,12 +657,13 @@ def load_db(path=None):
     tools use."""
     db = {"objects": {}, "SCPT": {}, "GLOB": {}, "GMST": {}, "CLAS": {}, "RACE": {}, "BSGN": {},
           "SPEL": {}, "SOUN": {}, "SKIL": {}, "CELL": {}, "FACT": {}, "LAND": {}, "LTEX": {}, "REGN": {},
-          "LEVC": {}, "LEVI": {}, "MGEF": {}, "PGRD": {}, "SNDG": [], "dialogue": []}
+          "LEVC": {}, "LEVI": {}, "MGEF": {}, "PGRD": {}, "SNDG": [], "dialogue": [], "effects": []}
     dial = None
-    skip = {"ENCH", "TES3"}
     for r in (read_records(path) if path else read_game()):
         t = r.tag
-        if t in skip:
+        if t in ("ENCH", "MGEF"):
+            db["effects"].append(r)                # (the records as they are: npc.glows, particles.know_effects)
+        if t in ("ENCH", "TES3"):
             continue
         if t == "DIAL":
             dial = {"name": r.id, "type": r.get("DATA")[0], "infos": []}

@@ -87,14 +87,19 @@ Problem find(const std::string& dataDir, const std::string& dataFilesDir)
 {
 	Problem p;
 	const bool files = there(dataFilesDir), archive = there(dataFilesDir + "/Morrowind.bsa"), converted = there(dataDir + "/game.json");
-	const std::vector<Line> convert = { { "Run Vita-Wind Converter on your computer, then copy the folder it makes to:" }, { kDataAt, true } };
+	const std::vector<Line> convert = { { "Run Vita-Wind Converter on your computer, then copy the vitawind folder it makes into:" }, { "ux0:data", true } };
 	// ---- Morrowind's own files
 	if (!files)
 	{
-		p.title = "Morrowind's files are missing";
-		p.lines = { { "Vita-Wind plays your own copy of Morrowind. Copy its Data Files folder from your computer to:" }, { kFilesAt, true } };
-		if (!converted)
+		// (the converter's folder holds both: Morrowind's own in Data Files, what it made in data)
+		p.title = converted ? "The Data Files folder is missing" : "Morrowind isn't here yet";
+		if (converted)
+			p.lines = { { "It is in the vitawind folder the converter made, beside the one called data. Copy it to:" }, { kFilesAt, true } };
+		else
+		{
+			p.lines = { { "Vita-Wind plays your own copy of Morrowind." } };
 			p.lines.insert(p.lines.end(), convert.begin(), convert.end());
+		}
 		return p;
 	}
 	if (!archive && there(dataFilesDir + "/Data Files/Morrowind.bsa"))
@@ -107,7 +112,7 @@ Problem find(const std::string& dataDir, const std::string& dataFilesDir)
 	{
 		p.title = "Morrowind.bsa is missing";
 		p.lines = { { "This folder is there, but Morrowind's main archive isn't in it:" }, { dataFilesDir, true },
-			{ "Copy the whole Data Files folder from your computer again." } };
+			{ "Copy the Data Files folder again, from the vitawind folder the converter made." } };
 		return p;
 	}
 	// ---- what the converter makes
@@ -121,7 +126,7 @@ Problem find(const std::string& dataDir, const std::string& dataFilesDir)
 				return p;
 			}
 		p.title = "Morrowind isn't converted yet";
-		p.lines = { { "Morrowind's own files are here. One step is left." } };
+		p.lines = { { "Morrowind's own files are here, but not what the converter makes of them." } };
 		p.lines.insert(p.lines.end(), convert.begin(), convert.end());
 		return p;
 	}

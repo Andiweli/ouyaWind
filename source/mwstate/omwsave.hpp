@@ -12,6 +12,8 @@ struct World;
 
 // Where the OpenMW port on the same console keeps them: a folder for each character
 static const char* const kOmwSaveDir = "ux0:data/openmw/saves";
+// ... and those copied here by hand, from OpenMW on a computer: in the folder itself, or a character's in one of their own
+static const char* const kOmwSavesCopied = "ux0:data/vitawind/saves";
 
 bool omwIs(const std::string& path);
 // Every one there is, unsorted

@@ -675,6 +675,14 @@ def loop_flipbook(arch, nif, block):
     return _LOOPS[key]
 
 
+def know_effects(records):
+    """What is_bolt and is_spell_visual ask, from the game's MGEF records."""
+    global _BOLTS, _SPELL_VFX
+    records = [r for r in records if r.tag == "MGEF"]
+    _BOLTS = {(r.zstr("BVFX") or "").lower() for r in records} | {"vfx_defaultbolt"}
+    _SPELL_VFX = {(r.zstr(t) or "").lower() for r in records for t in ("CVFX", "BVFX", "HVFX", "AVFX")}
+
+
 def is_bolt(db, static_id):
     """A magic effect flies it as its bolt (MGEF BVFX)."""
     import struct
