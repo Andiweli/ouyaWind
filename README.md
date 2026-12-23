@@ -1,6 +1,6 @@
 # ouyaWind
 
-*The Elder Scrolls III: Morrowind* on the **OUYA** (Android 4.1, Tegra 3), with Tribunal and Bloodmoon. It is a port of
+*The Elder Scrolls III: Morrowind* on the **[OUYA](https://en.wikipedia.org/wiki/Ouya)** (Android 4.1, Tegra 3), with Tribunal and Bloodmoon. It is a port of
 [Vita-Wind](https://github.com/TheLostPantheon/vita-wind), a Morrowind engine written for the PlayStation Vita, and plays your
 own copy of the game at 960 x 544.
 
