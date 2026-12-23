@@ -1,3 +1,4 @@
+#include "components/lang/lang.hpp"
 #include "mwinput/bindings.hpp"
 
 #include <cstdlib>
@@ -90,11 +91,11 @@ Binding g_bindings[PAD_COUNT] = {
 	{ ACT_NEXT_WEAPON, ACT_WHEEL }, { ACT_PREV_WEAPON, ACT_SNEAK }, { ACT_PREV_SPELL }, { ACT_NEXT_SPELL },
 	{ ACT_JOURNAL, ACT_CAMERA }, {}, {} };
 
-const char* actName(int act) { return act >= 0 && act < ACT_COUNT ? kActs[act].name : ""; }
-const char* padButtonName(int b) { return b >= 0 && b < PAD_COUNT ? kButtons[b].name : ""; }
+const char* actName(int act) { return act >= 0 && act < ACT_COUNT ? tr(kActs[act].name) : ""; }
+const char* padButtonName(int b) { return b >= 0 && b < PAD_COUNT ? tr(kButtons[b].name) : ""; }
 bool actWantsHold(int act) { return act == ACT_ATTACK || act == ACT_JUMP; }
-const char* presetName(int p) { return p >= 0 && p < PRESET_COUNT ? kPresets[p].name : "Your own"; }
-const char* presetNote(int p) { return p >= 0 && p < PRESET_COUNT ? kPresets[p].note : "Changed from a layout"; }
+const char* presetName(int p) { return p >= 0 && p < PRESET_COUNT ? tr(kPresets[p].name) : tr("Your own"); }
+const char* presetNote(int p) { return p >= 0 && p < PRESET_COUNT ? tr(kPresets[p].note) : tr("Changed from a layout"); }
 
 void usePreset(int p)
 {

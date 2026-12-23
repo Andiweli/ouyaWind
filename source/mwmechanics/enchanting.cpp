@@ -1,6 +1,7 @@
 // Enchanting: an item, a filled soul gem and effects the player knows make an enchanted item
 // (Morrowind's rules as OpenMW has them). At an enchanter it always works and costs gold; by
 // the player's own hand (using a filled soul gem) it's a roll on Enchant.
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include <functional>
 
@@ -101,15 +102,15 @@ bool Session::enchantConfirm()
 	EnchantCalc c = enchantCalc();
 	std::string msg;
 	if (!item || enchantGem < 0)
-		msg = "Choose an item and a soul gem.";
+		msg = tr("Choose an item and a soul gem.");
 	else if (makeEffects.empty())
 		msg = w.game.gmst("senchantmentmenu11", "You must add at least one effect to an enchantment.");
 	else if (makeName.empty())
 		msg = w.game.gmst("snotifymessage10", "You have to name the spell before buying it.");   // (OpenMW's wording too)
 	else if (c.points > c.capacity)
-		msg = "The item can't hold that much.";
+		msg = tr("The item can't hold that much.");
 	else if (enchantType == 3 && c.soul < w.game.gmstf("isoulamountforconstanteffect", 400))
-		msg = "A constant effect needs a greater soul.";
+		msg = tr("A constant effect needs a greater soul.");
 	else if (enchanterRef >= 0 && c.price > w.itemCount("gold_001"))
 		msg = w.game.gmst("snotifymessage18", "You don't have enough gold.");
 	if (!msg.empty())

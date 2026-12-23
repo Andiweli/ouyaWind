@@ -1,3 +1,4 @@
+#include "components/lang/lang.hpp"
 #include "mwworld/esmstore.hpp"
 #include "components/debug/profile.hpp"
 
@@ -124,7 +125,8 @@ const Script* GameData::script(const std::string& name) const
 std::string GameData::gmst(const char* name, const char* fallback) const
 {
 	auto it = gmstText.find(lower(name));
-	return it == gmstText.end() ? fallback : it->second;
+	// (Morrowind's words while they are in the menus' language, else the fallback's: components/lang)
+	return it != gmstText.end() && (langDataWords() || !*fallback) ? it->second : tr(fallback);
 }
 
 // (a copy, not a reference: without a translation the answer is the key, often a temporary the caller made, and a
@@ -312,6 +314,24 @@ static void forSection(const cJSON* root, const char* name, Fn fn)
 	sectionDone();
 	// (what the section left behind once its JSON is gone: the Old 3DS's heap budget)
 	logf("game: %s read, heap used %d KB", name, mallinfo().uordblks / 1024);
+}
+
+// The game's words alone, for the menus' language on the title (components/lang); nothing without a console's language
+void gameWordsRead(const char* dataDir)
+{
+	if (!langWanted() || langKnown())
+		return;
+	s_dataDir = dataDir;
+	GmstTexts words;
+	if (const cJSON* v = sectionFile("gmst", "gmst"))
+	{
+		const cJSON* it;
+		cJSON_ArrayForEach(it, v)
+			if (cJSON_IsString(it))
+				words[it->string] = it->valuestring;
+	}
+	sectionDone();
+	langData(words);
 }
 
 static const cJSON* section(const cJSON* root, const char* name)
@@ -748,6 +768,7 @@ bool gameLoad(GameData& g, const char* path)
 		else if (cJSON_IsNumber(it))
 			g.gmstNum[it->string] = (float)it->valuedouble;
 	});
+	langData(g.gmstText);
 
 	forSection(root, "classes", [&](const cJSON* it) {
 		ClassDef c;

@@ -1,4 +1,5 @@
 // The world map and the interiors' local map
+#include "components/lang/lang.hpp"
 #include "platform/display.hpp"
 #include <algorithm>
 #include "platform/pad.hpp"
@@ -648,7 +649,7 @@ void Session::drawMapView(float x, float y, float vw, float vh, float zoom, bool
 				drawNoteMarker(mk.sx, mk.sy, false);
 	}
 	else
-		uiTextCentered(x + vw / 2, y + vh / 2 - 8, 0.45f, col::textDim, outside && !local ? "No map" : "...");
+		uiTextCentered(x + vw / 2, y + vh / 2 - 8, 0.45f, col::textDim, outside && !local ? tr("No map") : "...");
 	// A marker's name on the map screen: tap it, and it stays until the next tap (a finger dragged on the map pans it)
 	int& pinned = local ? mapDoorTip : mapPlaceTip;
 	if (full && in.tapped && in.tapY >= y && in.tapY < y + vh && in.tapX >= x && in.tapX < x + vw)

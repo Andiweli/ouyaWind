@@ -18,6 +18,7 @@
 //               pc = (disposition - 50 + mercantile + luck / 10 + personality / 5) x fatigue term, npc alike
 // Crime: assault and murder add a bounty (killing whoever attacked first, or creatures, is free);
 // guards come to arrest the player.
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -740,7 +741,7 @@ void Session::combatUpdate(const PlayerInput& in, float dt, bool menu)
 			vm.group = "Spell";
 			vm.play(VM_EQUIP, "SpellEq");
 			if (w.stats.selectedSpell.empty())
-				notify("Choose a spell on the Magic screen first.");
+				notify(tr("Choose a spell on the Magic screen first."));
 		}
 	}
 	// (Ready Weapon with magic up: the hands go down and the weapon comes out)
@@ -770,7 +771,7 @@ void Session::combatUpdate(const PlayerInput& in, float dt, bool menu)
 		else if (isRanged(wpn) && !playerAmmo())
 		{
 			if (attackCharge < -0.5f)
-				notify("You have no ammunition equipped.");
+				notify(tr("You have no ammunition equipped."));
 			attackCharge = -0.9f;
 		}
 		else if (pickProbe)

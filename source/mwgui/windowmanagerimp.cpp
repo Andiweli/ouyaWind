@@ -31,7 +31,12 @@ static const char* kSkillKeys[27] = { "sskillblock", "sskillarmorer", "sskillmed
 	"sskilllightarmor", "sskillshortblade", "sskillmarksman", "sskillmercantile", "sskillspeechcraft",
 	"sskillhandtohand" };
 
+static const char* kSkillFallback[27] = { "Block", "Armorer", "Medium Armor", "Heavy Armor", "Blunt Weapon", "Long Blade", "Axe",
+	"Spear", "Athletics", "Enchant", "Destruction", "Alteration", "Illusion", "Conjuration", "Mysticism", "Restoration", "Alchemy",
+	"Unarmored", "Security", "Sneak", "Acrobatics", "Light Armor", "Short Blade", "Marksman", "Mercantile", "Speechcraft", "Hand-to-Hand" };
+
 static const char* kSpecKeys[3] = { "sspecializationcombat", "sspecializationmagic", "sspecializationstealth" };
+static const char* kSpecFallback[3] = { "Combat", "Magic", "Stealth" };
 
 std::string attrName(const World& w, int i)
 {
@@ -40,12 +45,12 @@ std::string attrName(const World& w, int i)
 
 std::string skillName(const World& w, int i)
 {
-	return i >= 0 && i < 27 ? w.game.gmst(kSkillKeys[i], kSkillKeys[i] + 6) : "?";
+	return i >= 0 && i < 27 ? w.game.gmst(kSkillKeys[i], kSkillFallback[i]) : "?";
 }
 
 std::string specName(const World& w, int i)
 {
-	return i >= 0 && i < 3 ? w.game.gmst(kSpecKeys[i]) : "?";
+	return i >= 0 && i < 3 ? w.game.gmst(kSpecKeys[i], kSpecFallback[i]) : "?";
 }
 
 bool g_ownHeading = false;

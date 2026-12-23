@@ -49,6 +49,10 @@ too), about 7 GB of free space while it works, and a USB drive with 2 GB free.
 Convert again only when you add an add-on or a new version asks for it. If your Morrowind is German, French or another
 translation, [LANGUAGES.md](LANGUAGES.md) says how the converter keeps its language.
 
+The menus follow the language the OUYA is set to: German or English, whichever language the game's data is in. On an OUYA in
+another language they use Morrowind's own words when the data is in that language, and English for what it has no words for.
+Names of items, spells, places and people, the dialogue and the books are always in the language of your Morrowind.
+
 If ouyaWind says that the Data Files folder is missing, check the folder's name and that it is at the top of the drive.
 
 ## Installing the game
@@ -120,7 +124,7 @@ in `source/platform/android`, the app around it in `android`. How the engine and
 Vita-Wind's own [VITA.md](VITA.md).
 
 For testing, `ouya.txt` in the `ouyaWind` folder on the internal storage takes `resolution=960x544`, `vsync=1`, `gpumem=128`,
-`vbo=1` and `framecap=30`, one a line.
+`vbo=1`, `framecap=30` and `language=en`, one a line.
 
 What changed from version to version: [CHANGELOG.md](CHANGELOG.md).
 

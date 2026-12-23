@@ -1,4 +1,6 @@
 // Alchemy: the screen a mortar and pestle opens, and making potions (Morrowind's rules as OpenMW has them)
+#include <cstring>
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include <functional>
 
@@ -11,12 +13,17 @@ std::string Session::effectLabel(int effect, int skill, int attribute)
 {
 	auto it = w.game.magicEffects.find(effect);
 	std::string name = it != w.game.magicEffects.end() ? it->second.name : "Effect " + std::to_string(effect);
-	// "Fortify Attribute" + Strength -> "Fortify Strength"
-	size_t p;
-	if (attribute >= 0 && (p = name.find("Attribute")) != std::string::npos)
-		name.replace(p, 9, attrName(w, attribute));
-	else if (skill >= 0 && (p = name.find("Skill")) != std::string::npos)
-		name.replace(p, 5, skillName(w, skill));
+	// "Fortify Attribute" + Strength -> "Fortify Strength" (the German data: "Attribut festigen" -> "Stärke festigen")
+	auto put = [&name](const char* word, const std::string& with) {
+		const size_t p = name.find(word);
+		if (p != std::string::npos)
+			name.replace(p, strlen(word), with);
+		return p != std::string::npos;
+	};
+	if (attribute >= 0 && (put("Attribute", attrName(w, attribute)) || put("Attribut", attrName(w, attribute))))
+		return name;
+	if (skill >= 0 && !put("Skill", skillName(w, skill)))
+		put("Fertigkeit", skillName(w, skill));
 	return name;
 }
 
@@ -84,7 +91,7 @@ bool Session::brewPotion()
 	bestApparatus(w, q);
 	if (q[0] <= 0.0f)
 	{
-		notify("You need a mortar and pestle.");
+		notify(tr("You need a mortar and pestle."));
 		return false;
 	}
 	// only what is carried goes in (the screen offers nothing else; a script or a test could name more)
@@ -171,7 +178,7 @@ bool Session::brewPotion()
 		notify(w.game.gmst("snotifymessage8", "Your potion failed."));
 		return false;
 	}
-	potion.name = effectLabel(potion.effects[0].effect, potion.effects[0].skill, potion.effects[0].attribute) + " Potion";
+	potion.name = trf("%1 Potion", { effectLabel(potion.effects[0].effect, potion.effects[0].skill, potion.effects[0].attribute) });
 	// The same potion again stacks with the first
 	std::string key;
 	for (auto& e : potion.effects)
@@ -189,7 +196,7 @@ bool Session::brewPotion()
 	lastBrewed = potion.id;
 	useSkill(16, 0);
 	playSound(-1, "potion success");
-	notify("You made a " + potion.name + ".");
+	notify(trf("You made a %1.", { potion.name }));
 	logf("alchemy: made %s (%s, %zu effects, value %d, factor %.0f)", potion.id.c_str(), potion.name.c_str(),
 		potion.effects.size(), potion.value, factor);
 	return true;

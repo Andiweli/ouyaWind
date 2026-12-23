@@ -1,3 +1,4 @@
+#include "components/lang/lang.hpp"
 #include <algorithm>
 // The enchanting screen: at an enchanter, or by the player's own hand
 #include <cmath>
@@ -63,7 +64,7 @@ static const char* kCastHelp[4] = { "Used up when cast", "Casts on whoever it st
 void Session::drawEnchanting()
 {
 	int gold = w.itemCount("gold_001");
-	header(w.game.gmst("senchanting", "Enchanting"), "Gold " + std::to_string(gold));
+	header(w.game.gmst("senchanting", "Enchanting"), tr("Gold ") + std::to_string(gold));
 	std::vector<int> items, gems;
 	enchantChoices(items, gems);
 	auto indexIn = [](const std::vector<int>& v, int x) {
@@ -86,7 +87,7 @@ void Session::drawEnchanting()
 	if (enchantPick)
 	{
 		const std::vector<int>& from = enchantPick == 1 ? items : gems;
-		uiText(6, 24, 0.4f, col::textDim, enchantPick == 1 ? "Choose the item to enchant" : "Choose a filled soul gem");
+		uiText(6, 24, 0.4f, col::textDim, enchantPick == 1 ? tr("Choose the item to enchant") : tr("Choose a filled soul gem"));
 		std::vector<UiGridItem> cells;
 		for (int i : from)
 		{
@@ -126,7 +127,7 @@ void Session::drawEnchanting()
 			}
 	syncEnchantName();
 	// The item and the soul gem, each in its slot with its picture: a tap chooses another from a grid
-	if (craftSlot(4, 24, 154, item ? item->iconIx : -1, "Item", item ? makeName : "Nothing to enchant",
+	if (craftSlot(4, 24, 154, item ? item->iconIx : -1, tr("Item"), item ? makeName : tr("Nothing to enchant"),
 			items.size() > 1 ? "Tap to choose another" : "") && !items.empty())
 	{
 		enchantPick = 1;
@@ -135,7 +136,7 @@ void Session::drawEnchanting()
 		playSound(-1, "Menu Click");
 	}
 	const Object* gem = enchantGem >= 0 ? w.game.object(w.inventory[enchantGem].id) : nullptr;
-	std::string soulName = "No filled soul gem";
+	std::string soulName = tr("No filled soul gem");
 	if (enchantGem >= 0)
 	{
 		soulName = w.game.gmstLabel("ssoulgem", "Soul");
@@ -210,7 +211,7 @@ void Session::drawEnchanting()
 	uiText(240, 75, 0.34f, col::textDim, line);
 	// (the new item's name is in its slot: the first button renames it, no longer a second copy of it)
 	// (at an enchanter it is bought, as OpenMW's Buy; by the player's own hand, made)
-	std::string make = enchanterRef >= 0 ? w.game.gmst("sbuy", "Buy") + " (" + std::to_string(c.price) + ")" : "Enchant";
+	std::string make = enchanterRef >= 0 ? w.game.gmst("sbuy", "Buy") + " (" + std::to_string(c.price) + ")" : tr("Enchant");
 	int b = buttonRow({ w.game.gmst("srename", "Rename"), make, w.game.gmst("sclose", "Close") }, noFocus);
 	if (b == 0)
 	{
@@ -254,8 +255,8 @@ void Session::drawWideEnchanting(const std::vector<int>& items, const std::vecto
 			}
 	syncEnchantName();
 	const EnchantCalc c = enchantCalc();
-	B::heading(item ? makeName : w.game.gmst("senchanting", "Enchanting"), enchanterRef >= 0 ? "Price " + std::to_string(c.price) + "    Gold " + std::to_string(w.itemCount("gold_001"))
-		: "Chance " + std::to_string(std::max(0, (int)c.chance)) + "%");
+	B::heading(item ? makeName : w.game.gmst("senchanting", "Enchanting"), enchanterRef >= 0 ? tr("Price ") + std::to_string(c.price) + tr("    Gold ") + std::to_string(w.itemCount("gold_001"))
+		: tr("Chance ") + std::to_string(std::max(0, (int)c.chance)) + "%");
 	if (choosing)
 		uiBlock();
 	// ---- the three along the top
@@ -266,10 +267,10 @@ void Session::drawWideEnchanting(const std::vector<int>& items, const std::vecto
 		return it.soul;
 	};
 	static const char* kCastKeys[4] = { "sitemcastonce", "sitemcastwhenstrikes", "sitemcastwhenused", "sitemcastconstant" };
-	const std::string caption[3] = { "Item", w.game.gmstLabel("ssoulgem", "Soul"), "Cast" };
-	const std::string name[3] = { item ? item->name.str() : "Nothing to enchant", enchantGem >= 0 ? soulName(w.inventory[enchantGem]) + ", " + std::to_string(soul) : "No filled soul gem",
+	const std::string caption[3] = { tr("Item"), w.game.gmstLabel("ssoulgem", "Soul"), tr("Cast") };
+	const std::string name[3] = { item ? item->name.str() : tr("Nothing to enchant"), enchantGem >= 0 ? soulName(w.inventory[enchantGem]) + ", " + std::to_string(soul) : tr("No filled soul gem"),
 		enchantType >= 0 ? w.game.gmstLabel(kCastKeys[enchantType], kCastNames[enchantType]) : "-" };
-	const std::string help[3] = { items.size() > 1 ? NAME_CROSS " chooses another" : "", gems.size() > 1 ? NAME_CROSS " chooses another" : "", enchantType >= 0 ? kCastHelp[enchantType] : "" };
+	const std::string help[3] = { items.size() > 1 ? tr(NAME_CROSS " chooses another") : "", gems.size() > 1 ? tr(NAME_CROSS " chooses another") : "", enchantType >= 0 ? tr(kCastHelp[enchantType]) : "" };
 	const int icons[3] = { item ? item->iconIx : -1, gem ? gem->iconIx : -1, -1 };
 	const bool onSlots = makePane == 3 && !asking && !choosing;
 	if (onSlots)
@@ -305,9 +306,9 @@ void Session::drawWideEnchanting(const std::vector<int>& items, const std::vecto
 	if (onSlots && (uiIn().down & KEY_DOWN))
 		makePane = 0;
 	char line[128];
-	snprintf(line, sizeof(line), "Enchantment %.0f of %.0f", c.points, c.capacity);
+	snprintf(line, sizeof(line), tr("Enchantment %.0f of %.0f"), c.points, c.capacity);
 	B::text(24, 138, 0.64f, c.points > c.capacity ? C2D_Color32(240, 110, 90, 255) : B::kBone, line);
-	snprintf(line, sizeof(line), "Cast cost %d     Charge %d", enchantType == 3 ? 0 : (int)enchantCastCost(c.points), soul);
+	snprintf(line, sizeof(line), tr("Cast cost %d     Charge %d"), enchantType == 3 ? 0 : (int)enchantCastCost(c.points), soul);
 	B::text(B::kW - 24, 138, 0.64f, B::kBone, line, 1);
 	// Ranges this cast type allows: constant self only, on strike touch / target
 	const int ranges = enchantType == 3 ? 1 : enchantType == 1 ? 6 : 7;
@@ -326,10 +327,10 @@ void Session::drawWideEnchanting(const std::vector<int>& items, const std::vecto
 	wideEffects(usable, 4, ranges, 168, ENCH_ONCE + enchantType == ENCH_CONSTANT, !choosing, &above);
 	if (above)
 		makePane = 3;
-	const std::string make = enchanterRef >= 0 ? w.game.gmst("sbuy", "Buy") : "Enchant";
-	B::hints({ { B::CROSS, makePane == 3 ? "Choose" : makePane == 0 ? "Add" : makePane == 1 ? "Change" : "" }, { B::SQUARE, makePane == 1 || makePane == 2 ? "Remove" : "" },
+	const std::string make = enchanterRef >= 0 ? w.game.gmst("sbuy", "Buy") : tr("Enchant");
+	B::hints({ { B::CROSS, makePane == 3 ? tr("Choose") : makePane == 0 ? tr("Add") : makePane == 1 ? tr("Change") : "" }, { B::SQUARE, makePane == 1 || makePane == 2 ? tr("Remove") : "" },
 		{ B::TRIANGLE, makeEffects.empty() ? "" : make }, { B::CIRCLE, makePane == 2 ? w.game.gmst("sback", "Back") : w.game.gmst("sclose", "Close") } },
-		makePane == 2 ? "Hold R: ten at a time" : NAME_SELECT ": name it");
+		makePane == 2 ? tr("Hold R: ten at a time") : tr(NAME_SELECT ": name it"));
 	if (choosing)
 	{
 		// ---- the candidates, as the inventory shows them
@@ -339,7 +340,7 @@ void Session::drawWideEnchanting(const std::vector<int>& items, const std::vecto
 		const float bw = 600, bh = 410, x = (B::kW - bw) / 2, y = 50;
 		uiRect(x, y, bw, bh, B::kNight);
 		uiFrame(x, y, bw, bh, "menu_thin_border", col::border);
-		B::text(B::kW / 2, y + 14, 0.86f, B::kBone, enchantPick == 1 ? "Choose the item to enchant" : "Choose a filled soul gem", 0);
+		B::text(B::kW / 2, y + 14, 0.86f, B::kBone, enchantPick == 1 ? tr("Choose the item to enchant") : tr("Choose a filled soul gem"), 0);
 		std::vector<UiGridItem> cells;
 		std::vector<std::string> names;
 		for (int i : from)
@@ -352,7 +353,7 @@ void Session::drawWideEnchanting(const std::vector<int>& items, const std::vecto
 		const int pick = B::grid(craftGrid, x + 20, y + 54, 560, 300, 70, cells, true);
 		if (craftGrid.selected >= 0 && craftGrid.selected < (int)names.size())
 			B::text(B::kW / 2, y + 368, 0.76f, B::kGold, names[craftGrid.selected], 0);
-		B::hints({ { B::CROSS, "Choose" }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
+		B::hints({ { B::CROSS, tr("Choose") }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
 		if (pick >= 0 && pick < (int)from.size())
 			(enchantPick == 1 ? enchantItem : enchantGem) = from[pick];
 		if (pick >= 0 || (uiIn().down & KEY_B))

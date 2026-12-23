@@ -1,4 +1,5 @@
 // Travel services (silt strider, boat, guild guide), and arriving
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "mwgui/brand.hpp"
 #include "platform/gpumem.hpp"
@@ -223,12 +224,12 @@ bool Session::travelGo(int sel)
 	int dest = d.hasGrid ? w.gridCell(d.grid[0], d.grid[1]) : w.cellIndex(d.cell);
 	if (w.itemCount("gold_001") < price)
 	{
-		notify("You don't have enough gold.");
+		notify(tr("You don't have enough gold."));
 		return false;
 	}
 	if (dest < 0)
 	{
-		notify(d.cell + " is not converted yet.");
+		notify(trf("%1 is not converted yet.", { d.cell }));
 		return false;
 	}
 	w.removeItem("gold_001", price);
@@ -255,17 +256,17 @@ void Session::drawTravel()
 	const Ref& r = w.refs[barterRef];
 	const ActorDef& def = w.game.actors[r.actor];
 	int gold = w.itemCount("gold_001");
-	header(w.game.gmst("stravel", "Travel") + " - " + def.name, "Gold: " + std::to_string(gold));
+	header(w.game.gmst("stravel", "Travel") + " - " + def.name, tr("Gold: ") + std::to_string(gold));
 	if (wideScreen())
 	{
 		std::vector<Brand::Row> wide;
 		for (auto& d : def.travel)
 		{
 			const int price = travelPrice(barterRef, d);
-			wide.push_back({ w.game.cellLabel(d.cell), std::to_string(price) + " gold", -1, false, price > gold });
+			wide.push_back({ w.game.cellLabel(d.cell), std::to_string(price) + tr(" gold"), -1, false, price > gold });
 		}
 		tip.clear();
-		const int did = wideService(w.game.gmst("stravel", "Travel") + ", " + def.name, "Gold: " + std::to_string(gold), wide, "Go", "Nowhere to go", -1);
+		const int did = wideService(w.game.gmst("stravel", "Travel") + ", " + def.name, tr("Gold: ") + std::to_string(gold), wide, tr("Go"), tr("Nowhere to go"), -1);
 		if (did == 0)
 			travelGo(list2.selected);
 		else if (did == 1)
@@ -277,7 +278,7 @@ void Session::drawTravel()
 		rows.push_back(w.game.cellLabel(d.cell) + "   " + std::to_string(travelPrice(barterRef, d)) + "g");
 	uiList(list2, 4, 24, 312, 176, rows, 0.5f, true);
 	int sel = list2.selected < (int)def.travel.size() ? list2.selected : -1;
-	int b = buttonRow({ "Go", w.game.gmst("sdone", "Done") }, focus);
+	int b = buttonRow({ tr("Go"), w.game.gmst("sdone", "Done") }, focus);
 	if (b == 0 && sel >= 0)
 		travelGo(sel);
 	else if (b == 1 || (uiIn().down & KEY_B))

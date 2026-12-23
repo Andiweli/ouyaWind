@@ -1,6 +1,7 @@
 // The menus made for the Vita (960 x 544, over the world): Inventory, Magic, Map, Character and Journal as tabs of one
 // screen, L and R between them, and the quick wheel. What a menu does is the 3DS windows' code (inventorywindow.cpp,
 // spellwindow.cpp ...), which the PC test build still draws; this is how it looks and is held here
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <citro2d.h>
 #include <cmath>
@@ -147,7 +148,7 @@ void Session::drawWideTabs()
 			at = (int)have.size();
 		have.push_back(t.s);
 		// ("sMagic" is the bar's "Magicka", "sStats" the 3DS button's)
-		names.push_back(t.s == SCR_STATS || t.s == SCR_MAGIC ? std::string(t.name) : w.game.gmstLabel(t.key, t.name));
+		names.push_back(t.s == SCR_STATS || t.s == SCR_MAGIC ? std::string(tr(t.name)) : w.game.gmstLabel(t.key, t.name));
 	}
 	// (a question or the wheel over the menu: the menu under it neither moves nor hears)
 	const UiInput kept = uiIn();
@@ -217,7 +218,7 @@ void Session::wideInventory(const UiInput& kept)
 	if (above || cells.empty())
 		menuAbove = true;
 	if (cells.empty())
-		B::text(24 + 287, gy + 120, 0.8f, B::kAsh, "Nothing", 0);
+		B::text(24 + 287, gy + 120, 0.8f, B::kAsh, tr("Nothing"), 0);
 	const int sel = grid.selected >= 0 && grid.selected < (int)index.size() ? index[grid.selected] : -1;
 	const Object* o = sel >= 0 ? w.game.object(w.inventory[sel].id) : nullptr;
 	itemTip(o, sel >= 0 ? &w.inventory[sel] : nullptr);
@@ -235,8 +236,8 @@ void Session::wideInventory(const UiInput& kept)
 	uiRect(dx, by + 24, dw * std::clamp(weight / fmaxf(1.0f, carry), 0.0f, 1.0f), 6, weight > carry ? col::health : B::kBronze);
 	const std::string gold = std::to_string(w.itemCount("gold_001")) + " " + w.game.gmstLabel("sgold", "Gold");
 	const std::string first = sel >= 0 ? inventoryFirst(sel) : "";
-	B::hints({ { B::CROSS, menuAbove ? "" : first }, { B::SQUARE, o ? w.game.gmst("sdrop", "Drop") : "" },
-		{ B::TRIANGLE, sel < 0 ? "" : w.inventory[sel].soul.empty() ? "Quick wheel" : "Recharge" }, { B::CIRCLE, w.game.gmst("sclose", "Close") } }, gold);
+	B::hints({ { B::CROSS, menuAbove ? "" : tr(first) }, { B::SQUARE, o ? w.game.gmst("sdrop", "Drop") : "" },
+		{ B::TRIANGLE, sel < 0 ? "" : w.inventory[sel].soul.empty() ? tr("Quick wheel") : tr("Recharge") }, { B::CIRCLE, w.game.gmst("sclose", "Close") } }, gold);
 
 	if (dropCounting)
 	{
@@ -284,7 +285,7 @@ void Session::wideMagic(const UiInput& kept)
 	static const char* kSchool[6] = { "Alteration", "Conjuration", "Destruction", "Illusion", "Mysticism", "Restoration" };
 	static const char* kSchoolKey[6] = { "sschoolalteration", "sschoolconjuration", "sschooldestruction", "sschoolillusion",
 		"sschoolmysticism", "sschoolrestoration" };
-	std::vector<std::string> names = { "All" };
+	std::vector<std::string> names = { tr("All") };
 	for (int i = 0; i < 6; i++)
 		names.push_back(w.game.gmstLabel(kSchoolKey[i], kSchool[i]));
 	const int tab = B::filters(names, magicTab, 24, B::kTop, B::kW - 48, menuAbove);
@@ -307,7 +308,7 @@ void Session::wideMagic(const UiInput& kept)
 		if (!shown(sp))
 			continue;
 		ids.push_back(id);
-		rows.push_back({ sp.name, sp.type == 5 ? "Power" : std::to_string(sp.cost) + " magicka,  " + std::to_string(castChance(sp)) + "%",
+		rows.push_back({ sp.name, sp.type == 5 ? tr("Power") : std::to_string(sp.cost) + tr(" magicka,  ") + std::to_string(castChance(sp)) + "%",
 			icon(sp), id == w.stats.selectedSpell });
 	}
 	for (auto& it : w.inventory)
@@ -319,7 +320,7 @@ void Session::wideMagic(const UiInput& kept)
 				if (!o || !shown(*en) || std::find(ids.begin(), ids.end(), id) != ids.end())
 					continue;
 				ids.push_back(id);
-				rows.push_back({ o->name.str(), en->type == ENCH_ONCE ? "Scroll" : std::to_string((int)w.chargeOf(it)) + " / " + std::to_string(en->charge),
+				rows.push_back({ o->name.str(), en->type == ENCH_ONCE ? tr("Scroll") : std::to_string((int)w.chargeOf(it)) + " / " + std::to_string(en->charge),
 					icon(*en), id == w.stats.selectedSpell });
 			}
 	const float gy = B::kTop + 44, gh = B::kFoot - gy;
@@ -333,7 +334,7 @@ void Session::wideMagic(const UiInput& kept)
 	if (above || rows.empty())
 		menuAbove = true;
 	if (rows.empty())
-		B::text(294, gy + 120, 0.8f, B::kAsh, magicTab ? "No spells of this school" : "You know no spells", 0);
+		B::text(294, gy + 120, 0.8f, B::kAsh, magicTab ? tr("No spells of this school") : tr("You know no spells"), 0);
 	magicShown = (int)rows.size();
 	magicIcons = 0;
 	for (auto& r : rows)
@@ -354,8 +355,8 @@ void Session::wideMagic(const UiInput& kept)
 	drawTipCard(590, gy, B::kW - 24 - 590, gh, sel < 0 ? -1 : io ? io->iconIx : rows[sel].icon);
 	char mana[48];
 	snprintf(mana, sizeof(mana), "%s %d / %d", w.game.gmstLabel("smagic", "Magicka").c_str(), (int)w.stats.magicka, (int)w.stats.magickaMax);
-	B::hints({ { B::CROSS, sel >= 0 && !menuAbove ? "Ready" : "" }, { B::SQUARE, sel >= 0 && !item ? w.game.gmstLabel("sdelete", "Delete") : "" },
-		{ B::TRIANGLE, sel >= 0 ? "Quick wheel" : "" }, { B::CIRCLE, w.game.gmst("sclose", "Close") } }, mana);
+	B::hints({ { B::CROSS, sel >= 0 && !menuAbove ? tr("Ready") : "" }, { B::SQUARE, sel >= 0 && !item ? w.game.gmstLabel("sdelete", "Delete") : "" },
+		{ B::TRIANGLE, sel >= 0 ? tr("Quick wheel") : "" }, { B::CIRCLE, w.game.gmst("sclose", "Close") } }, mana);
 	if (deletingSpell)
 	{
 		uiRestore(kept);
@@ -380,7 +381,7 @@ void Session::wideMagic(const UiInput& kept)
 	else if (pick >= 0)
 	{
 		w.stats.selectedSpell = ids[pick];
-		notify((io ? io->name.str() : w.game.spells[ids[pick]].name) + " is ready.");
+		notify(trf("%1 is ready.", { io ? io->name.str() : w.game.spells[ids[pick]].name }));
 		playSound(-1, "Menu Click");
 	}
 	else if ((in.down & KEY_Y) && sel >= 0 && !item)
@@ -431,9 +432,10 @@ void Session::wideMap(const UiInput& kept)
 	int& pinned = mapLocal ? mapDoorTip : mapPlaceTip;
 	const int note = pinned >= kMapNoteId && pinned - kMapNoteId < (int)w.mapNotes.size() ? pinned - kMapNoteId : -1;
 	const bool notesOn = w.game.tribunal();
-	B::hints({ { B::CROSS, (mapLocal ? w.game.gmstLabel("sworld", "World") : w.game.gmstLabel("slocal", "Local")) + " " + w.game.gmstLabel("smap", "Map") },
-		{ B::SQUARE, mapZoomIdx > 0 ? "Zoom out" : "" }, { B::TRIANGLE, mapZoomIdx < kSteps - 1 ? "Zoom in" : "" },
-		{ B::CIRCLE, w.game.gmst("sclose", "Close") } }, notesOn ? (note >= 0 ? NAME_SELECT ": delete the note" : NAME_SELECT ": write a note here") : dateText());
+	B::hints({ { B::CROSS, langOwn() ? std::string(mapLocal ? tr("World map") : tr("Local map"))
+		: (mapLocal ? w.game.gmstLabel("sworld", "World") : w.game.gmstLabel("slocal", "Local")) + " " + w.game.gmstLabel("smap", "Map") },
+		{ B::SQUARE, mapZoomIdx > 0 ? tr("Zoom out") : "" }, { B::TRIANGLE, mapZoomIdx < kSteps - 1 ? tr("Zoom in") : "" },
+		{ B::CIRCLE, w.game.gmst("sclose", "Close") } }, notesOn ? (note >= 0 ? tr(NAME_SELECT ": delete the note") : tr(NAME_SELECT ": write a note here")) : dateText());
 	if (mapNoteAsk)
 	{
 		uiRestore(kept);
@@ -571,20 +573,20 @@ void Session::wideStats(bool review)
 	else
 	{
 		// ---- whom one belongs to
-		head(x3 + 16, y0 + 10, w3 - 32, "Factions");
+		head(x3 + 16, y0 + 10, w3 - 32, tr("Factions"));
 		float fy = y0 + 42;
 		for (auto& f : w.pcRank)
 		{
 			B::text(x3 + 16, fy, small, B::kBone, g.factionName(f.first));
-			std::string r = w.pcExpelled.count(f.first) ? "Expelled" : g.rankName(f.first, f.second);
+			std::string r = w.pcExpelled.count(f.first) ? tr("Expelled") : g.rankName(f.first, f.second);
 			auto rep = w.pcFacRep.find(f.first);
 			if (rep != w.pcFacRep.end() && rep->second)
-				r += ", reputation " + std::to_string(rep->second);
+				r += tr(", reputation ") + std::to_string(rep->second);
 			B::text(x3 + 16, fy + 18, 0.54f, B::kAsh, r);
 			fy += 44;
 		}
 		if (w.pcRank.empty())
-			B::text(x3 + 16, fy, small, B::kAsh, "None yet");
+			B::text(x3 + 16, fy, small, B::kAsh, tr("None yet"));
 		B::text(x3 + 16, y0 + h - 56, small, B::kBone, g.gmstLabel("sreputation", "Reputation"));
 		B::text(x3 + w3 - 16, y0 + h - 56, small, B::kBone, std::to_string(w.pcReputation), 1);
 		B::text(x3 + 16, y0 + h - 32, small, B::kBone, g.gmstLabel("sbounty", "Bounty"));
@@ -596,7 +598,7 @@ void Session::wideStats(bool review)
 		statsBonusShown = false;
 		return;
 	}
-	B::hints({ { B::TRIANGLE, statsBonusShown ? g.gmstLabel("sskillclassmisc", "Misc Skills") : "Factions" }, { B::CIRCLE, g.gmst("sclose", "Close") } }, dateText());
+	B::hints({ { B::TRIANGLE, statsBonusShown ? g.gmstLabel("sskillclassmisc", "Misc Skills") : tr("Factions") }, { B::CIRCLE, g.gmst("sclose", "Close") } }, dateText());
 	if ((in.down & KEY_X) || uiHit(x3, y0, w3, h))
 	{
 		statsBonusShown = !statsBonusShown;
@@ -696,7 +698,7 @@ int Session::drawWheel(int at, const std::string& title)
 		int icon;
 		middle = wheelName(at, &icon);
 		if (middle.empty())
-			middle = title.empty() ? "Empty" : title;
+			middle = title.empty() ? tr("Empty") : title;
 	}
 	std::vector<std::string> lines = uiWrap(middle, 190, 0.72f);
 	const float lh = uiLineHeight(0.72f);
@@ -741,7 +743,7 @@ void Session::drawPlayWheel()
 	bool any = false;
 	for (auto& q : w.stats.quickKeys)
 		any = any || !q.empty();
-	const int touched = drawWheel(wheelSel, any ? "Point with a stick, let go to use" : "Fill the wheel from your inventory or magic, with " NAME_TRIANGLE);
+	const int touched = drawWheel(wheelSel, any ? tr("Point with a stick, let go to use") : tr("Fill the wheel from your inventory or magic, with " NAME_TRIANGLE));
 	if (touched >= 0)
 		wheelTouched = touched;
 }
@@ -776,9 +778,9 @@ void Session::assignWheel()
 	const int touched = drawWheel(wheelSel, wheelAssignName);
 	uiRect(0, 0, B::kW, 62, B::kNight);
 	uiRect(0, B::kH - 46, B::kW, 46, B::kNight);
-	B::text(B::kW / 2, 18, 0.86f, B::kBone, "Where should " + wheelAssignName + " go?", 0);
+	B::text(B::kW / 2, 18, 0.86f, B::kBone, trf("Where should %1 go?", { wheelAssignName }), 0);
 	const bool full = !w.stats.quickKeys[wheelSel].empty();
-	B::hints({ { B::CROSS, "Put it here" }, { B::SQUARE, full ? "Empty this place" : "" }, { B::CIRCLE, w.game.gmst("scancel", "Cancel") } });
+	B::hints({ { B::CROSS, tr("Put it here") }, { B::SQUARE, full ? tr("Empty this place") : "" }, { B::CIRCLE, w.game.gmst("scancel", "Cancel") } });
 	if (touched >= 0)
 		wheelSel = touched;
 	if ((in.down & KEY_A) || touched >= 0)

@@ -1,4 +1,5 @@
 // Character creation: the birthsign menu
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "platform/pad.hpp"
 #include <cctype>
@@ -16,7 +17,7 @@ void Session::drawBirth()
 		drawWideBirth();
 		return;
 	}
-	header("Choose your birthsign");
+	header(tr("Choose your birthsign"));
 	std::vector<std::string> rows;
 	for (auto& b : w.game.birthsigns)
 		rows.push_back(b.name);

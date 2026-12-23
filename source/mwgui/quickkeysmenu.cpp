@@ -1,4 +1,5 @@
 // Quick keys: set from Inventory / Magic, used from the HUD
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include "platform/pad.hpp"
 #include <cstdio>
@@ -57,7 +58,7 @@ void Session::useQuickKey(int k)
 		bool have = io ? w.itemCount(id.substr(5)) > 0 : std::find(known.begin(), known.end(), id) != known.end();
 		if (!have)
 		{
-			notify(io ? "You no longer have " + io->name + "." : "You don't know that spell.");
+			notify(io ? trf("You no longer have %1.", { io->name }) : tr("You don't know that spell."));
 			return;
 		}
 		w.stats.selectedSpell = id;
@@ -75,7 +76,7 @@ void Session::useQuickKey(int k)
 	const Object* o = w.game.object(id);
 	if (idx < 0 || !o)
 	{
-		notify("You have no " + (o ? o->name.str() : id) + ".");
+		notify(trf("You have no %1.", { o ? o->name.str() : id }));
 		return;
 	}
 	if ((o->recType == REC_ALCH || o->recType == REC_INGR) && !o->effects.empty())
@@ -91,8 +92,8 @@ void Session::useQuickKey(int k)
 	{
 		if (!w.inventory[idx].equipped && !equipItem(idx))
 			return;
-		notify(o->name + " equipped.");
+		notify(trf("%1 equipped.", { o->name }));
 	}
 	else
-		notify(o->name + " can't be used from a quick key.");
+		notify(trf("%1 can't be used from a quick key.", { o->name }));
 }

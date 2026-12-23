@@ -1,4 +1,5 @@
 // Bartering: the merchant's goods, offers and haggling
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "mwgui/brand.hpp"
 #include "platform/display.hpp"
@@ -108,7 +109,7 @@ void Session::drawBarter()
 			gridShown.push_back(w.inventory[i].id);
 		}
 	if (cells.empty())
-		uiTextCentered(160, 110, 0.5f, col::textDim, barterSell ? "Nothing they would buy" : "Nothing for sale");
+		uiTextCentered(160, 110, 0.5f, col::textDim, barterSell ? tr("Nothing they would buy") : tr("Nothing for sale"));
 	int before = grid.selected;
 	bool aKey = keys & KEY_A;
 	int pick = uiItemGrid(grid, 4, 45, 312, 144, cells);
@@ -141,9 +142,9 @@ void Session::drawBarter()
 	if (sel >= 0)
 	{
 		const Object* o = w.game.object(barterSell ? w.inventory[where[sel].second].id : merchantGood(where[sel]).second);
-		std::string info = std::to_string(prices[sel]) + " gold";
+		std::string info = std::to_string(prices[sel]) + tr(" gold");
 		if (counting)
-			info = std::to_string(barterCount) + " of " + std::to_string(have) + ": " + std::to_string(prices[sel] * barterCount) + " gold";
+			info = std::to_string(barterCount) + " of " + std::to_string(have) + ": " + std::to_string(prices[sel] * barterCount) + tr(" gold");
 		else if (dealt > 0)
 			info += ", " + std::to_string(dealt) + " in the deal";
 		itemInfo(o, 191, info);
@@ -188,7 +189,7 @@ void Session::drawBarter()
 	{
 		// [-] [5] [+]  Buy 5  Cancel: A sets how many go in the deal (0 takes them out), B (or Cancel) goes back to the grid; a
 		// tap on the number types it on the number pad, for a large stack
-		std::string label = barterCount == 0 ? std::string("None")
+		std::string label = barterCount == 0 ? std::string(tr("None"))
 			: (barterSell ? w.game.gmstLabel("ssell", "Sell") : w.game.gmstLabel("sbuy", "Buy")) + " " + std::to_string(barterCount);
 		bool set = false;
 		if (uiButton(4, 208, 28, 28, "-", false))
@@ -235,7 +236,7 @@ void Session::drawBarter()
 	uiTextCentered(70, top, 0.28f, col::textDim, balance < 0 ? w.game.gmst("stotalcost", "TOTAL COST") : w.game.gmst("stotalsold", "TOTAL SOLD"));
 	uiTextCentered(70, top + labelH, 0.55f, offer != price0 ? col::textOver : col::text, std::to_string(offer));
 	bool offerB = uiButton(140, 208, 58, 28, w.game.gmst("soffer", "Offer"));
-	bool clearB = uiButton(202, 208, 56, 28, "Clear");
+	bool clearB = uiButton(202, 208, 56, 28, tr("Clear"));
 	bool doneB = uiButton(262, 208, 54, 28, w.game.gmst("sdone", "Done"));
 	int b = offerB ? 0 : clearB ? 1 : doneB ? 2 : -1;
 	if (b == 0 || (hin.down & KEY_SELECT))
@@ -338,7 +339,7 @@ bool Session::barterOffer()
 		for (auto& o : sf->second)
 			if (o == m.idLower || (!fac.empty() && o == fac))
 			{
-				notify("That was stolen from me! I won't buy it back.");
+				notify(tr("That was stolen from me! I won't buy it back."));
 				return false;
 			}
 	}
@@ -465,7 +466,7 @@ bool Session::barterTrade(bool sell, int index, int price, int from, int count, 
 	{
 		if (!can)
 		{
-			notify(barterSell ? "The merchant can't afford that." : "You don't have enough gold.");
+			notify(barterSell ? tr("The merchant can't afford that.") : tr("You don't have enough gold."));
 			logf("barter: refused: %s", barterSell ? "the merchant can't afford it" : "not enough gold");
 			return false;
 		}
@@ -512,7 +513,7 @@ bool Session::barterTrade(bool sell, int index, int price, int from, int count, 
 					return false;
 				}())
 		{
-			notify("That was stolen from me! I won't buy it back.");
+			notify(tr("That was stolen from me! I won't buy it back."));
 			return false;
 		}
 		else

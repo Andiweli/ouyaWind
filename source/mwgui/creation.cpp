@@ -1,5 +1,6 @@
 // The Vita's character creation, on its whole display: the race with the face turning in the middle, the birthsign. The class's
 // windows are in class.cpp beside their rules, the review is the character page (menus.cpp, wideStats)
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <citro2d.h>
 #include <cmath>
@@ -30,7 +31,7 @@ void Session::drawWideRace()
 	B::plate(640, 0, B::kW - 640, B::kH, 0.78f);
 	uiRect(290, 0, 1, B::kH, B::fade(B::kBronze, 0.8f));
 	uiRect(640, 0, 1, B::kH, B::fade(B::kBronze, 0.8f));
-	B::text(24, 20, 0.95f, B::kBone, "Choose your race");
+	B::text(24, 20, 0.95f, B::kBone, tr("Choose your race"));
 	const int pick = B::rows(list, 24, 72, 250, 420, 41, rows, true);
 	const RaceDef* r = races[std::max(0, std::min(list.selected, (int)races.size() - 1))];
 	if (lower(w.stats.race) != lower(r->id))
@@ -49,13 +50,20 @@ void Session::drawWideRace()
 		B::text(x, y, 0.66f, B::kGold, t);
 		y += 22;
 	};
-	head("Skill bonuses");
+	// a name and its number in half the width: a long name (the German ones) is drawn smaller
+	auto pair = [&](float cx, const std::string& name, const std::string& value) {
+		float scale = 0.58f;               // (in steps: the font keeps its own size while it is near it)
+		while (scale > 0.4f && uiTextWidth(name, scale) > tw / 2 - 12 - uiTextWidth(value, 0.58f))
+			scale -= 0.02f;
+		B::text(cx, y + (uiLineHeight(0.58f) - uiLineHeight(scale)) / 2, scale, B::kBone, name);
+		B::text(cx + tw / 2 - 8, y, 0.58f, B::kBone, value, 1);
+	};
+	head(tr("Skill bonuses"));
 	int k = 0;
 	for (auto& b : r->skillBonus)
 	{
 		const float cx = x + (k % 2) * (tw / 2 + 4);
-		B::text(cx, y, 0.58f, B::kBone, skillName(w, b.first));
-		B::text(cx + tw / 2 - 8, y, 0.58f, B::kBone, "+" + std::to_string(b.second), 1);
+		pair(cx, skillName(w, b.first), "+" + std::to_string(b.second));
 		if (++k % 2 == 0)
 			y += 19;
 	}
@@ -64,8 +72,7 @@ void Session::drawWideRace()
 	for (int i = 0; i < 8; i++)
 	{
 		const float cx = x + (i % 2) * (tw / 2 + 4);
-		B::text(cx, y, 0.58f, B::kBone, attrName(w, i));
-		B::text(cx + tw / 2 - 8, y, 0.58f, B::kBone, std::to_string(r->attributes[i][female ? 1 : 0]), 1);
+		pair(cx, attrName(w, i), std::to_string(r->attributes[i][female ? 1 : 0]));
 		if (i % 2)
 			y += 19;
 	}
@@ -122,14 +129,14 @@ void Session::drawWideRace()
 		}
 	}
 	B::plate(365, 20, 200, 36, 0.72f);
-	B::text(415, 28, 0.70f, female ? B::kAsh : B::kGold, "Male", 0);
-	B::text(515, 28, 0.70f, female ? B::kGold : B::kAsh, "Female", 0);
+	B::text(415, 28, 0.70f, female ? B::kAsh : B::kGold, tr("Male"), 0);
+	B::text(515, 28, 0.70f, female ? B::kGold : B::kAsh, tr("Female"), 0);
 	if ((in.down & KEY_Y) || uiHit(365, 20, 200, 36))
 	{
 		w.stats.female = !female;
 		playSound(-1, "Menu Click");
 	}
-	B::hints({ { B::CROSS, w.game.gmst("sok", "OK") }, { B::SQUARE, female ? "Male" : "Female" } }, "L, R: face    Left, right: hair    Right stick: turn");
+	B::hints({ { B::CROSS, w.game.gmst("sok", "OK") }, { B::SQUARE, female ? tr("Male") : tr("Female") } }, tr("L, R: face    Left, right: hair    Right stick: turn"));
 	if (pick >= 0)
 	{
 		w.stats.race = r->id;
@@ -141,7 +148,7 @@ void Session::drawWideRace()
 
 void Session::drawWideBirth()
 {
-	B::heading("Choose your birthsign", "");
+	B::heading(tr("Choose your birthsign"), "");
 	std::vector<B::Row> rows;
 	for (auto& b : w.game.birthsigns)
 		rows.push_back({ b.name });

@@ -1,4 +1,5 @@
 // Applying magic effects to the player and actors, instant effects, summons and bound items
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -227,14 +228,14 @@ void Session::applyEffectToPlayer(const SpellEffect& e, const std::string& sourc
 		};
 		if (fromOther && anyRoll(EFF_REFLECT))
 		{
-			notify("The spell was reflected.");
+			notify(tr("The spell was reflected."));
 			if (casterRef >= 0 && w.active(casterRef))
 				applyEffectToActor(casterRef, e, false);         // (a reflected spell isn't reflected again)
 			return;
 		}
 		if (fromOther && anyRoll(EFF_SPELL_ABSORPTION))
 		{
-			notify("The spell was absorbed.");
+			notify(tr("The spell was absorbed."));
 			w.stats.magicka += spellCost;
 			return;
 		}
@@ -354,8 +355,8 @@ bool Session::instantEffect(int effect, float magnitude)
 	};
 	switch (effect)
 	{
-	case EFF_CURE_COMMON_DISEASE: removeSpells(3, false); notify("You are cured of common disease."); return true;
-	case EFF_CURE_BLIGHT_DISEASE: removeSpells(2, false); notify("You are cured of blight disease."); return true;
+	case EFF_CURE_COMMON_DISEASE: removeSpells(3, false); notify(tr("You are cured of common disease.")); return true;
+	case EFF_CURE_BLIGHT_DISEASE: removeSpells(2, false); notify(tr("You are cured of blight disease.")); return true;
 	case EFF_CURE_CORPRUS:
 		// OpenMW ends the Corprus effect only: the disease stays on the list, what its fortifies gave stays, its drains go
 		if (w.pcHasCorprus())
@@ -407,11 +408,11 @@ bool Session::instantEffect(int effect, float magnitude)
 		}
 		memcpy(w.markPos, w.player.feet, sizeof(w.markPos));
 		w.markYaw = w.player.yaw;
-		notify("This place is marked for Recall.");
+		notify(tr("This place is marked for Recall."));
 		return true;
 	case EFF_RECALL:
 		if (w.markCell < 0)
-			notify("You have not marked a place to Recall to.");
+			notify(tr("You have not marked a place to Recall to."));
 		else
 			teleportPlayer(w.markCell, w.markPos, w.markYaw);
 		return true;
@@ -470,7 +471,7 @@ bool Session::instantEffect(int effect, float magnitude)
 			}
 		}
 		if (best < 0)
-			notify("There is nowhere within reach for the Intervention to take you.");
+			notify(tr("There is nowhere within reach for the Intervention to take you."));
 		else
 		{
 			float pos[3] = { list[best][0], list[best][1], list[best][2] };

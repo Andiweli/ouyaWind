@@ -1,4 +1,5 @@
 // The HUD: the top screen's overlay (bars, crosshair, notices), the bottom screen's quick strip, hit indicators
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "mwmechanics/magiceffects.hpp"
 #include <cmath>
@@ -330,12 +331,12 @@ void Session::drawTop()
 		float full = w.game.gmstf("fholdbreathtime", 20.0f);
 		uiRect(150, 8, 100, 8, C2D_Color32(0, 0, 0, 150));
 		uiRect(151, 9, 98 * fmaxf(0.0f, breath) / fmaxf(1.0f, full), 6, C2D_Color32(120, 170, 230, 220));
-		uiTextCentered(200, 18, 0.4f, breath > 0.0f ? col::text : col::health, breath > 0.0f ? w.game.gmstLabel("sbreath", "Breath") : "Drowning!");
+		uiTextCentered(200, 18, 0.4f, breath > 0.0f ? col::text : col::health, breath > 0.0f ? w.game.gmstLabel("sbreath", "Breath") : tr("Drowning!"));
 	}
 	if (fade > 0.0f)
 		uiRect(0, 0, 400, 240, C2D_Color32(0, 0, 0, (u8)(fminf(fade, 1.0f) * 255)));
 	if (wantName)
-		uiTextCentered(200, 110, 0.6f, col::header, "Enter your name");
+		uiTextCentered(200, 110, 0.6f, col::header, tr("Enter your name"));
 }
 
 // The four quick keys as slots under the minimap (Up, Right, Down, Left), big enough to tap: the item's icon or the
@@ -661,7 +662,7 @@ void Session::drawHud(int parts)
 			uiArt(art.file, art.w, art.h, 8, by + 2, 32, 32);
 		}
 		else if (!(wo && uiIcon(wo->iconIx, 8, by + 2)))
-			uiTextCentered(24, by + 18 - uiLineHeight(0.36f) / 2, 0.36f, col::textDim, wo ? wo->name.str().substr(0, 3) : "Fist");
+			uiTextCentered(24, by + 18 - uiLineHeight(0.36f) / 2, 0.36f, col::textDim, wo ? wo->name.str().substr(0, 3) : tr("Fist"));
 		uiFrame(6, by, 36, 36);
 		uiText(48, by + 1, 0.42f, col::text, wo ? wo->name.str() : w.game.gmstLabel("sskillhandtohand", "Hand-to-hand"));
 		std::string spell = s.selectedSpell.empty() ? "" : w.game.spells[s.selectedSpell].name;
@@ -684,9 +685,9 @@ void Session::drawHud(int parts)
 				int flags = me->second.flags;
 				std::string line = effectLabel(sh.effect, sh.skill, sh.attribute);
 				if (!(flags & 0x8))
-					line += " " + std::to_string((int)roundf(sh.magnitude)) + " pts";
-				std::string left = sh.remaining > 1e8f ? "Constant" : sh.remaining >= 120.0f
-					? std::to_string((int)(sh.remaining / 60.0f)) + " min left" : std::to_string((int)ceilf(sh.remaining)) + " s left";
+					line += " " + std::to_string((int)roundf(sh.magnitude)) + tr(" pts");
+				std::string left = sh.remaining > 1e8f ? tr("Constant") : sh.remaining >= 120.0f
+					? std::to_string((int)(sh.remaining / 60.0f)) + tr(" min left") : std::to_string((int)ceilf(sh.remaining)) + tr(" s left");
 				effectTip = { line, left + " (" + sh.source + ")" };
 				effectTipUntil = w.time + 3.0f;
 				playSound(-1, "Menu Click");
@@ -764,7 +765,7 @@ void Session::drawHud(int parts)
 		drawQuickStrip();
 		uiTextCentered(250, 166, 0.36f, col::textDim, dateText());
 		// The Classic layout on an Old 3DS: SELECT is the view's there, so the rest menu is a button here
-		if (classicOld() && uiButton(132, 181, 52, 24, "Rest", false, restEnabled()))
+		if (classicOld() && uiButton(132, 181, 52, 24, tr("Rest"), false, restEnabled()))
 			openRest(false);
 	}
 	// the bounty on the minimap's foot, the frame rate in its top corner (the strip took their place)
@@ -793,7 +794,7 @@ void Session::drawHud(int parts)
 			openScreen(SCR_MAP);
 		if (uiButton(214, 208, 51, 28, w.game.gmstLabel("sstats", "Stats"), false, stats))
 			openScreen(SCR_STATS);
-		if (uiButton(267, 208, 51, 28, "Saves", false, !wantName))
+		if (uiButton(267, 208, 51, 28, tr("Saves"), false, !wantName))
 		{
 			saveList = savesList(dataDir);
 			openScreen(SCR_SAVES);

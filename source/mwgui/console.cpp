@@ -1,3 +1,4 @@
+#include "components/lang/lang.hpp"
 #include "mwgui/brand.hpp"
 #include "mwgui/console.hpp"
 #include "platform/pad.hpp"
@@ -158,16 +159,16 @@ void DevConsole::run(World& w, ScriptHost& host, const std::string& line)
 // typed last
 void Session::drawConsole()
 {
-	header("Console");
+	header(tr("Console"));
 	const UiInput& in = uiIn();
 	if (console.selected >= (int)w.refs.size())
 		console.selected = -1;
 	std::string sel = console.selectedName(w);
 	const bool wide = wideScreen();
 	if (wide)
-		Brand::heading("Console", sel.empty() ? "No object chosen: write Player->... for yourself" : "Object: " + sel);
+		Brand::heading(tr("Console"), sel.empty() ? tr("No object chosen: write Player->... for yourself") : tr("Object: ") + sel);
 	else
-		uiText(8, 24, 0.4f, col::textDim, sel.empty() ? "Object: none (write Player->... for yourself)" : "Object: " + sel);
+		uiText(8, 24, 0.4f, col::textDim, sel.empty() ? "Object: none (write Player->... for yourself)" : tr("Object: ") + sel);
 	// the output, wrapped, newest at the bottom
 	const float kLeft = wide ? 24.0f : 4.0f, kWide = wide ? 912.0f : 312.0f;
 	const float kTop = wide ? 72.0f : 40.0f, kHeight = wide ? 416.0f : 162.0f, kScale = wide ? 0.66f : 0.4f;
@@ -193,17 +194,17 @@ void Session::drawConsole()
 		uiText(kLeft + 4, kTop + 3 + (i - first) * lh, kScale, rows[i].error ? col::health : col::text, rows[i].text);
 	if (rows.empty())
 	{
-		uiText(kLeft + 4, kTop + 3, kScale, col::textDim, wide ? NAME_CROSS " opens the keyboard: what you enter is run." : "Tap Type, write a line: OK on the keyboard runs it.");
+		uiText(kLeft + 4, kTop + 3, kScale, col::textDim, wide ? tr(NAME_CROSS " opens the keyboard: what you enter is run.") : "Tap Type, write a line: OK on the keyboard runs it.");
 		uiText(kLeft + 4, kTop + 3 + lh, kScale, col::textDim, "Player->AddItem gold_001 100, coc Balmora, tgm, sv");
 	}
 	// Type, Edit last, Clear, Close (focus 0..3: D-pad left / right)
 	if (in.down & KEY_RIGHT) focus = focus >= 3 ? 0 : focus + 1;
 	else if (in.down & KEY_LEFT) focus = focus <= 0 ? 3 : focus - 1;
 	int b = -1;
-	const std::string row[4] = { "Type", "Edit last", "Clear", w.game.gmst("sclose", "Close") };
+	const std::string row[4] = { tr("Type"), "Edit last", tr("Clear"), w.game.gmst("sclose", "Close") };
 	if (wide)
 	{
-		Brand::hints({ { Brand::CROSS, "Type a line" }, { Brand::SQUARE, console.history.empty() ? "" : "Edit the last" }, { Brand::TRIANGLE, rows.empty() ? "" : "Clear" },
+		Brand::hints({ { Brand::CROSS, tr("Type a line") }, { Brand::SQUARE, console.history.empty() ? "" : tr("Edit the last") }, { Brand::TRIANGLE, rows.empty() ? "" : tr("Clear") },
 			{ Brand::CIRCLE, w.game.gmst("sclose", "Close") } });
 		b = in.down & KEY_A ? 0 : in.down & KEY_Y ? 1 : in.down & KEY_X ? 2 : in.down & KEY_B ? 3 : -1;
 	}

@@ -1,4 +1,5 @@
 // Character creation: the race menu and face preview
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "platform/pad.hpp"
 #include <cctype>
@@ -16,7 +17,7 @@ void Session::drawRace()
 		drawWideRace();
 		return;
 	}
-	header("Choose your race");
+	header(tr("Choose your race"));
 	std::vector<const RaceDef*> races;
 	std::vector<std::string> rows;
 	for (auto& r : w.game.races)
@@ -70,8 +71,8 @@ void Session::drawRace()
 			playSound(-1, "Menu Click");
 		}
 	}
-	if (uiButton(124, 164, 94, 24, "Male", !w.stats.female) || (in.down & KEY_L)) w.stats.female = false;
-	if (uiButton(222, 164, 94, 24, "Female", w.stats.female) || (in.down & KEY_R)) w.stats.female = true;
+	if (uiButton(124, 164, 94, 24, tr("Male"), !w.stats.female) || (in.down & KEY_L)) w.stats.female = false;
+	if (uiButton(222, 164, 94, 24, tr("Female"), w.stats.female) || (in.down & KEY_R)) w.stats.female = true;
 	if (uiButton(124, 196, 192, 28, w.game.gmst("sok", "OK"), true) || (pick >= 0 && (in.down & KEY_A)))
 	{
 		w.stats.race = r->id;

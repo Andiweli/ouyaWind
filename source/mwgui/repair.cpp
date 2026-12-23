@@ -1,4 +1,5 @@
 // The repair screen: at a smith or with a repair tool
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include "mwgui/brand.hpp"
 #include "platform/pad.hpp"
@@ -25,7 +26,7 @@ void Session::drawRepair()
 		return;
 	}
 	std::string note = repairRef >= 0 ? w.game.gmstLabel("sgold", "Gold") + " " + std::to_string(gold)
-		: to->name + " (" + std::to_string(tool->condition < 0 ? to->uses : tool->condition) + " uses)";
+		: to->name + " (" + std::to_string(tool->condition < 0 ? to->uses : tool->condition) + tr(" uses)");
 	header(w.game.gmst("srepair", "Repair"), note);
 	std::vector<int> items;
 	std::vector<std::string> rows;
@@ -50,12 +51,12 @@ void Session::drawRepair()
 			const Object* o = w.game.object(it.id);
 			const int price = repairRef >= 0 ? repairPrice(repairRef, it) : 0;
 			wide.push_back({ o->name.str(), std::to_string(itemCondition(it)) + " / " + std::to_string(o->health)
-				+ (repairRef >= 0 ? ",  " + std::to_string(price) + " gold" : ""), o->iconIx, false, price > gold });
+				+ (repairRef >= 0 ? ",  " + std::to_string(price) + tr(" gold") : ""), o->iconIx, false, price > gold });
 		}
 		const int on = list2.selected < (int)items.size() ? list2.selected : -1;
 		if (on >= 0)
 			itemTip(w.game.object(w.inventory[items[on]].id), &w.inventory[items[on]]);
-		const int did = wideService(w.game.gmst("srepair", "Repair"), note, wide, w.game.gmst("srepair", "Repair"), "Nothing needs repair",
+		const int did = wideService(w.game.gmst("srepair", "Repair"), note, wide, w.game.gmst("srepair", "Repair"), tr("Nothing needs repair"),
 			on >= 0 ? w.game.object(w.inventory[items[on]].id)->iconIx : -1);
 		if (did == 0)
 			repairOne(items[list2.selected]);
@@ -68,7 +69,7 @@ void Session::drawRepair()
 		return;
 	}
 	if (rows.empty())
-		uiTextCentered(160, 100, 0.45f, col::textDim, "Nothing needs repair");
+		uiTextCentered(160, 100, 0.45f, col::textDim, tr("Nothing needs repair"));
 	int pick = uiList(list2, 4, 24, 312, 176, rows, 0.45f, true);
 	if (pick >= 0 && pick < (int)items.size())
 		repairOne(items[pick]);

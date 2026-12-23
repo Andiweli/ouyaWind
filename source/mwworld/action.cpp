@@ -1,4 +1,5 @@
 // Activating things: what the player's A does to the target, and why it is refused
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "platform/pad.hpp"
 #include <array>
@@ -112,11 +113,11 @@ std::string Session::targetLabel(int ref)
 	// (a person in wolf form goes by sWerewolfPopup, not their name: OpenMW's Npc::getName)
 	if (r.actor >= 0)
 		name = (r.recType == REC_NPC_ && r.werewolf ? w.game.gmst("swerewolfpopup", "Werewolf") : w.game.actors[r.actor].name.str())
-			+ (r.dead ? " (dead)" : "");
+			+ (r.dead ? tr(" (dead)") : "");
 	if (r.recType == REC_DOOR && r.hasDest && lower(r.destCell) != lower(w.cellName()))
 		name += " - " + w.game.cellLabel(r.destCell);
 	if (r.lockLevel > 0)
-		name += " - Locked";
+		name += tr(" - Locked");
 	if (r.count > 1)
 		name += " (" + std::to_string(r.count) + ")";
 	return name;

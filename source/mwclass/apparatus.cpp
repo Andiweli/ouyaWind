@@ -1,4 +1,5 @@
 // Alchemy apparatus (OpenMW's MWClass::Apparatus): its tooltip
+#include "components/lang/lang.hpp"
 #include <cstdio>
 
 #include "mwbase/session.hpp"
@@ -7,6 +8,6 @@
 void MWClass::Apparatus::toolTipStats(Session& s, const Object& o)
 {
 	char buf[96];
-	snprintf(buf, sizeof(buf), "Quality: %.2f", o.quality);
+	snprintf(buf, sizeof(buf), tr("Quality: %.2f"), o.quality);
 	s.tip.emplace_back(buf, col::text);
 }

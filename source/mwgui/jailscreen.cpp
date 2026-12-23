@@ -1,4 +1,5 @@
 // Arrest: a guard's crime greeting, and the time in jail
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -11,20 +12,21 @@ void Session::drawArrest()
 {
 	const bool wide = wideScreen();
 	int gold = w.itemCount("gold_001");
-	const std::string words = "Stop right there, criminal scum! You violated the law. Pay the court a fine of "
-		+ std::to_string(w.bounty) + " gold or serve your sentence.";
+	const std::string words = trf("Stop right there, criminal scum! You violated the law. Pay the court a fine of %1 gold or serve your sentence.",
+		{ std::to_string(w.bounty) });
 	if (!wide)
 	{
-		header("Guard");
+		header(tr("Guard"));
 		uiPanel(4, 24, 312, 120);
 		uiTextBox(scroll, 10, 30, 300, 110, words, 0.5f, false);
 	}
 	std::vector<std::string> labels;
+	const std::string payFine = trf("Pay %1 gold", { std::to_string(w.bounty) });
 	if (gold >= w.bounty)
-		labels.push_back("Pay " + std::to_string(w.bounty) + "g");
-	labels.push_back("Go to jail");
-	labels.push_back("Resist");
-	int b = wide ? wideChoices("Guard", words, labels) : buttonRow(labels, focus, 170, 30);
+		labels.push_back(payFine);
+	labels.push_back(tr("Go to jail"));
+	labels.push_back(tr("Resist"));
+	int b = wide ? wideChoices(tr("Guard"), words, labels) : buttonRow(labels, focus, 170, 30);
 	if (b < 0)
 		return;
 	auto calm = [&]() {
@@ -38,7 +40,7 @@ void Session::drawArrest()
 			}
 		});
 	};
-	if (labels[b].rfind("Pay", 0) == 0)
+	if (labels[b] == payFine)
 	{
 		w.removeItem("gold_001", w.bounty);
 		w.bounty = 0;
@@ -47,7 +49,7 @@ void Session::drawArrest()
 		playSound(-1, "Item Gold Down");
 		closeScreen();
 	}
-	else if (labels[b] == "Go to jail")
+	else if (labels[b] == tr("Go to jail"))
 	{
 		calm();
 		closeScreen();
@@ -92,7 +94,7 @@ void Session::goToJail()
 	fade = 1.0f;
 	char msg[160];
 	snprintf(msg, sizeof(msg), w.game.gmst(days == 1 ? "snotifymessage42" : "snotifymessage43",
-		days == 1 ? "You have been released after %d day." : "You have been released after %d days.").c_str(), days);
+		days == 1 ? tr("You have been released after %d day.") : tr("You have been released after %d days.")).c_str(), days);
 	notify(msg);
 	// Nearest prison (from the last spot outdoors when inside), let out at the marker itself, outdoors
 	// (OpenMW teleportToClosestMarker). Its door destination only says where the stolen goods go: Ebonheart's

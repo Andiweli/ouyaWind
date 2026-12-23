@@ -1,5 +1,6 @@
 // Repairing worn weapons and armor: at a smith for gold, or with a repair tool (hammer / prongs) by the
 // player's own Armorer skill (Morrowind's rules as OpenMW has them)
+#include "components/lang/lang.hpp"
 #include <cmath>
 
 #include "components/debug/debuglog.hpp"
@@ -52,7 +53,7 @@ void Session::repairOne(int item)
 		logf("repair: %s with %s, chance %.0f, roll %d", it.id.c_str(), to->id.c_str(), x, roll);
 		if (--t.condition <= 0)
 		{
-			notify(to->name + " is used up.");
+			notify(trf("%1 is used up.", { to->name }));
 			w.removeItem(t.id, 1);
 			repairTool = -1;
 		}

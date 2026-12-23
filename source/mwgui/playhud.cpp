@@ -2,6 +2,7 @@
 // three bars, the weapon and the spell low on the left, the map low on the right, and the middle left to the world. What
 // the 3DS showed on two screens (hud.cpp, the PC test build's still) is here once. Its places are touched for their menus:
 // the bars the character, the weapon the inventory, the spell the magic, the map the map
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <citro2d.h>
 #include <cmath>
@@ -110,7 +111,7 @@ void Session::drawPlayHud()
 			while (!does.empty() && does.back() == ' ')
 				does.pop_back();
 			if (does.empty())
-				does = "Use";
+				does = tr("Use");
 		}
 		float tw = does.empty() ? 0.0f : uiTextWidth(does, small) + 30;
 		for (auto& l : lines)
@@ -137,7 +138,7 @@ void Session::drawPlayHud()
 	{
 		auto eye = w.game.art.hud.find("sneak");
 		if (eye == w.game.art.hud.end() || !uiArt(eye->second.file, eye->second.w, eye->second.h, cx - 20, cy + 40, 40, 40))
-			text(cx, cy + 44, 0.62f, kGold, "Hidden", 0);
+			text(cx, cy + 44, 0.62f, kGold, tr("Hidden"), 0);
 	}
 	if (attackCharge >= 0.0f)
 	{
@@ -159,7 +160,7 @@ void Session::drawPlayHud()
 	if (breath >= 0.0f)
 	{
 		const float full = w.game.gmstf("fholdbreathtime", 20.0f);
-		text(cx, above, 0.62f, breath > 0.0f ? kBone : col::health, breath > 0.0f ? w.game.gmstLabel("sbreath", "Breath") : "Drowning!", 0);
+		text(cx, above, 0.62f, breath > 0.0f ? kBone : col::health, breath > 0.0f ? w.game.gmstLabel("sbreath", "Breath") : tr("Drowning!"), 0);
 		const float y = above + uiLineHeight(0.62f) + 2;
 		uiRect(cx - 100, y, 200, 8, tone(kNight, 0.75f));
 		uiRect(cx - 99, y + 1, 198 * std::clamp(breath / fmaxf(1.0f, full), 0.0f, 1.0f), 6, C2D_Color32(120, 170, 230, 230));
@@ -223,7 +224,7 @@ void Session::drawPlayHud()
 			uiArt(art.file, art.w, art.h, x + 6 * size, slotY + 6 * size, kSlot - 12 * size, kSlot - 12 * size);
 		}
 		else if (!(wo && uiIcon(wo->iconIx, x + 5 * size, slotY + 5 * size, kSlot - 10 * size)))
-			text(x + kSlot / 2, slotY + kSlot / 2 - uiLineHeight(kSmall) / 2, kSmall, kAsh, wo ? wo->name.str().substr(0, 4) : "Fist", 0);
+			text(x + kSlot / 2, slotY + kSlot / 2 - uiLineHeight(kSmall) / 2, kSmall, kAsh, wo ? wo->name.str().substr(0, 4) : tr("Fist"), 0);
 		const std::string name = wo ? wo->name.str() : w.game.gmstLabel("sskillhandtohand", "Hand-to-hand");
 		if (float a = shownFor(called, name, w.time))
 			text(x, slotY - uiLineHeight(kNote) - 4, kNote, tone(kBone, a), name);
@@ -283,10 +284,10 @@ void Session::drawPlayHud()
 			const ActiveEffect& sh = magic[k];
 			std::string what = effectLabel(sh.effect, sh.skill, sh.attribute);
 			if (!(me->second.flags & 0x8))
-				what += " " + std::to_string((int)roundf(sh.magnitude)) + " pts";
-			const std::string left = sh.remaining > 1e8f ? "Constant" : sh.remaining >= 120.0f
-				? std::to_string((int)(sh.remaining / 60.0f)) + " min left" : std::to_string((int)ceilf(sh.remaining)) + " s left";
-			effectTip = { what, left + " (" + sh.source + ")" };
+				what += " " + std::to_string((int)roundf(sh.magnitude)) + tr(" pts");
+			const std::string left = sh.remaining > 1e8f ? tr("Constant") : sh.remaining >= 120.0f
+				? std::to_string((int)(sh.remaining / 60.0f)) + tr(" min left") : std::to_string((int)ceilf(sh.remaining)) + tr(" s left");
+			effectTip = { what, left + " (" + tr(sh.source) + ")" };
 			effectTipUntil = w.time + 3.0f;
 			playSound(-1, "Menu Click");
 		}

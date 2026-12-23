@@ -1,3 +1,4 @@
+#include "components/lang/lang.hpp"
 #include "mwgui/savegamedialog.hpp"
 #include "mwstate/omwsave.hpp"
 #include "platform/pad.hpp"
@@ -28,7 +29,7 @@ static std::string formatTime(u64 ms)
 	time_t t = (time_t)(ms / 1000 - 2208988800ULL);
 	struct tm* tm = gmtime(&t);
 	char buf[32];
-	strftime(buf, sizeof(buf), "%d %b %Y %H:%M", tm);
+	strftime(buf, sizeof(buf), tr("%d %b %Y %H:%M"), tm);
 	return buf;
 }
 
@@ -106,7 +107,7 @@ void writeSaveMeta(const char* savePath, const std::string& name, const std::str
 		s.level = level;
 		s.time = timeMs;
 		s.order = order;
-		s.detail = "Level " + std::to_string(level) + ", " + formatTime(timeMs);
+		s.detail = tr("Level ") + std::to_string(level) + ", " + formatTime(timeMs);
 	}
 	char line[320];
 	snprintf(line, sizeof(line), "%s\t%s\t%d\t%llu\t%lu\n", name.c_str(), place.c_str(), level, timeMs, (unsigned long)order);
@@ -136,7 +137,7 @@ void writeSaveMeta(const char* savePath, const std::string& name, const std::str
 	a.place = place;
 	a.level = level;
 	a.time = timeMs;
-	a.detail = "Autosave, Level " + std::to_string(level) + ", " + formatTime(timeMs);
+	a.detail = tr("Autosave, Level ") + std::to_string(level) + ", " + formatTime(timeMs);
 	s_saveCache.insert(s_saveCache.begin(), a);
 }
 
@@ -195,7 +196,7 @@ static void parseMeta(char* line, SaveInfo& out)
 	}
 	if (n >= 3)
 	{
-		out.detail = std::string("Level ") + fields[2];
+		out.detail = std::string(tr("Level ")) + fields[2];
 		out.level = atoi(fields[2]);
 	}
 	if (n >= 4)
@@ -230,7 +231,7 @@ std::vector<SaveInfo> savesList(const char* dataDir)
 	if (readInfo(kAutosavePath, info))
 	{
 		info.autosave = true;
-		info.detail = "Autosave" + (info.detail.empty() ? "" : ", " + info.detail);
+		info.detail = tr("Autosave") + (info.detail.empty() ? "" : ", " + info.detail);
 		out.push_back(info);
 	}
 	std::map<std::string, std::string> index;
@@ -295,7 +296,7 @@ std::vector<SaveInfo> savesList(const char* dataDir)
 		if (readInfo(p, s, true))
 		{
 			s.bundled = true;
-			s.detail = "Starting point" + (s.detail.empty() ? "" : ", " + s.detail);
+			s.detail = tr("Starting point") + (s.detail.empty() ? "" : ", " + s.detail);
 			s.time = 0;
 			bundled.push_back(s);
 		}
@@ -317,7 +318,7 @@ std::vector<SaveInfo> savesList(const char* dataDir)
 		s.title = h.place.empty() ? h.name : h.name + " - " + h.place;
 		s.level = h.level;
 		s.time = h.time;
-		s.detail = "OpenMW, Level " + std::to_string(h.level) + ", " + formatTime(h.time);
+		s.detail = tr("OpenMW, Level ") + std::to_string(h.level) + ", " + formatTime(h.time);
 		openmw.push_back(s);
 	}
 	openmwRead = true;
@@ -414,21 +415,21 @@ void saveRow(const std::vector<SaveInfo>& saves, size_t i, std::string& left, st
 		names = names || (!o.name.empty() && !s.name.empty() && o.name != s.name);
 	left = s.place.empty() ? s.title : names ? s.name + " - " + s.place : s.place;
 	if (s.autosave)
-		left = "Autosave: " + left;
+		left = tr("Autosave: ") + left;
 	else if (s.openmw)
 		left = "OpenMW: " + left;
 	else if (s.bundled)
-		left = "Starting point: " + left;
+		left = tr("Starting point: ") + left;
 	right.clear();
 	if (s.level > 0)
-		right = "Lv " + std::to_string(s.level);
+		right = tr("Lv ") + std::to_string(s.level);
 	if (s.time && (!s.bundled || s.openmw))
 	{
 		time_t t = (time_t)(s.time / 1000 - 2208988800ULL);
 		const struct tm* tm = gmtime(&t);
 		char buf[32] = {};
 		if (tm)              // month / day and the hour: "10/18 13:18"
-			snprintf(buf, sizeof(buf), "%d/%d %02d:%02d", tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min);
+			strftime(buf, sizeof(buf), tr("%m/%d %H:%M"), tm);
 		right += (right.empty() ? "" : "  ") + std::string(buf);
 	}
 }
@@ -475,7 +476,7 @@ bool uiSaveFilter(SaveFilter& f, UiList& rows, const std::vector<SaveInfo>& save
 		f.name.clear();
 	if (!f.picking)
 	{
-		bool hit = uiButton(4, y, 312, h, "Character: " + (f.name.empty() ? std::string("All") : f.name));
+		bool hit = uiButton(4, y, 312, h, "Character: " + (f.name.empty() ? std::string(tr("All")) : f.name));
 		if (keys && (hit || (uiIn().down & KEY_Y)))
 		{
 			f.picking = true;
@@ -486,7 +487,7 @@ bool uiSaveFilter(SaveFilter& f, UiList& rows, const std::vector<SaveInfo>& save
 		return false;
 	}
 	// All first, then each character, the one saved last first; how many saves each has on the right
-	std::vector<std::string> labels = { "All characters" }, right = { savesCount((int)saves.size()) };
+	std::vector<std::string> labels = { tr("All characters") }, right = { savesCount((int)saves.size()) };
 	for (const std::string& n : names)
 	{
 		labels.push_back(n);
@@ -497,7 +498,7 @@ bool uiSaveFilter(SaveFilter& f, UiList& rows, const std::vector<SaveInfo>& save
 	uiPanel(4, 24, 312, 180);
 	uiText(10, 28, 0.5f, col::header, "Show the saves of");
 	int pick = uiList(f.list, 8, 46, 304, 154, labels, 0.5f, true, &right);
-	bool back = uiButton(4, 208, 312, 28, "Back");      // (not lit: A chooses the lit row)
+	bool back = uiButton(4, 208, 312, 28, tr("Back"));      // (not lit: A chooses the lit row)
 	if (pick >= 0 && pick < (int)labels.size())
 	{
 		std::string was = f.name;
@@ -521,7 +522,7 @@ void Session::deleteSave(int at)
 	forgetSave(saveList[at].path);
 	appendIndex("-\t" + fileOf(saveList[at].path) + "\n");
 	saveList = savesList(dataDir);        // (the selection is kept within the list next frame)
-	notify("Save deleted.");
+	notify(tr("Save deleted."));
 }
 
 bool Session::makeSave()
@@ -529,7 +530,7 @@ bool Session::makeSave()
 	std::string path = saveNewPath();
 	if (!w.saveGame(path.c_str()))
 		return false;
-	notify("Game saved.");
+	notify(tr("Game saved."));
 	addSaveToList(saveList);
 	// (the list shows the save just made: on another character's saves it goes to this one's)
 	if (!saveFilter.name.empty() && saveFilter.name != g_lastSaveInfo.name)
@@ -544,7 +545,7 @@ void Session::drawSaves()
 		drawWideSaves();
 		return;
 	}
-	header("Saves");
+	header(tr("Saves"));
 	// (the list of characters, while it is open, takes the screen)
 	if (uiSaveFilter(saveFilter, list, saveList, 24, 22, !deletingSave))
 		return;
@@ -556,7 +557,7 @@ void Session::drawSaves()
 		list.selected = (int)shown.size() - 1;
 	int pick = uiSaveList(list, shown, 4, 50, 312, 150, !deletingSave);
 	if (saveList.empty())
-		uiTextCentered(160, 112, 0.5f, col::textDim, "No saves yet");
+		uiTextCentered(160, 112, 0.5f, col::textDim, tr("No saves yet"));
 	// Saving mid-chargen would lose the menus the scripts queued, so wait until they're done
 	bool canSave = pendingMenus.empty() && !wantName && !playerDead;     // (dead: load only)
 	bool canLoad = list.selected >= 0 && list.selected < (int)shown.size();
@@ -597,7 +598,7 @@ void Session::drawSaves()
 	// loaded nothing. On opening New save stays lit: A straight away must not throw away what has not been saved
 	if (canLoad && ((uiIn().down & (KEY_UP | KEY_DOWN)) || (pick >= 0 && !(uiIn().down & KEY_A))))
 		focus = 1;
-	int b = buttonRow({ canSave ? "New save" : playerDead ? "(dead)" : "(finish chargen)", "Load", w.game.gmstLabel("sdelete", "Delete"),
+	int b = buttonRow({ canSave ? tr("New save") : playerDead ? "(dead)" : "(finish chargen)", tr("Load"), w.game.gmstLabel("sdelete", "Delete"),
 		w.game.gmstLabel("sback", "Back") }, focus);
 	if (b == 2 && canDelete)
 	{

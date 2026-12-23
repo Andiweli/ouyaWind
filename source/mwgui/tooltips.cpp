@@ -1,4 +1,5 @@
 // Tooltips: item and spell details, the crosshair's name and prompt
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -38,16 +39,16 @@ std::string Session::effectLine(const SpellEffect& e, bool showRange)
 	}
 	if (!(flags & 0x4) && e.duration > 1)
 	{
-		snprintf(buf, sizeof(buf), " for %d secs", e.duration);
+		snprintf(buf, sizeof(buf), tr(" for %d secs"), e.duration);
 		s += buf;
 	}
 	if (e.area > 0)
 	{
-		snprintf(buf, sizeof(buf), " in %d ft", e.area);
+		snprintf(buf, sizeof(buf), tr(" in %d ft"), e.area);
 		s += buf;
 	}
 	if (showRange)
-		s += e.range == 0 ? " on Self" : e.range == 1 ? " on Touch" : " on Target";
+		s += e.range == 0 ? tr(" on Self") : e.range == 1 ? tr(" on Touch") : tr(" on Target");
 	return s;
 }
 
@@ -76,7 +77,7 @@ void Session::itemTip(const Object* o, const InventoryItem* it)
 	MWClass::toolTipStats(*this, *o, it);
 	char buf[96];
 	// (a filled soul gem's value is the soul's: World::itemValue)
-	snprintf(buf, sizeof(buf), "Weight: %.1f   Value: %d", o->weight, it ? w.itemValue(it->id, it->soul) : o->value);
+	snprintf(buf, sizeof(buf), tr("Weight: %.1f   Value: %d"), o->weight, it ? w.itemValue(it->id, it->soul) : o->value);
 	tip.emplace_back(buf, col::text);
 	if (it && !it->soul.empty())
 	{
@@ -96,13 +97,13 @@ void Session::itemTip(const Object* o, const InventoryItem* it)
 		static const char* kHow[4] = { "Cast Once", "Cast When Strikes", "Cast When Used", "Constant Effect" };
 		static const char* kHowKey[4] = { "sitemcastonce", "sitemcastwhenstrikes", "sitemcastwhenused", "sitemcastconstant" };
 		int t = sp.type - ENCH_ONCE;
-		tip.emplace_back(t >= 0 && t < 4 ? w.game.gmstLabel(kHowKey[t], kHow[t]) : "Enchanted", col::header);
+		tip.emplace_back(t >= 0 && t < 4 ? w.game.gmstLabel(kHowKey[t], kHow[t]) : tr("Enchanted"), col::header);
 		for (auto& e : sp.effects)
 			tip.emplace_back(effectLine(e, t != 3), col::text);
 		if (t == 1 || t == 2)
 		{
 			float charge = it ? w.chargeOf(*it) : (float)sp.charge;
-			snprintf(buf, sizeof(buf), "Charge: %d/%d", (int)charge, sp.charge);
+			snprintf(buf, sizeof(buf), tr("Charge: %d/%d"), (int)charge, sp.charge);
 			tip.emplace_back(buf, col::text);
 		}
 	}
@@ -125,7 +126,7 @@ std::string Session::targetPromptText(int ref)
 	const Ref& t = w.refs[ref];
 	// (a creature alive: "Talk to" one with words of its own, else only its name, as OpenMW shows it)
 	bool talks = t.recType == REC_CREA && t.actor >= 0 && ((w.game.actors[t.actor].services & 0x3FFFF) || w.game.speakers.count(t.idLower));
-	std::string verb = t.dead ? "Search " : t.recType == REC_NPC_ || talks ? "Talk to " : t.recType == REC_CREA ? "" : t.recType == REC_DOOR ? "Open " : "Use ";
+	std::string verb = t.dead ? tr("Search ") : t.recType == REC_NPC_ || talks ? tr("Talk to ") : t.recType == REC_CREA ? "" : t.recType == REC_DOOR ? tr("Open ") : tr("Use ");
 	return "A: " + verb + targetLabel(ref);
 }
 

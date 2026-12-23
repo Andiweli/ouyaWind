@@ -1,4 +1,5 @@
 // The recharge screen (a filled soul gem into an enchanted item)
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include "mwgui/brand.hpp"
 #include "platform/pad.hpp"
@@ -39,7 +40,7 @@ void Session::drawRecharge()
 		const Object* oo = on >= 0 ? w.game.object(w.inventory[items[on]].id) : nullptr;
 		if (oo)
 			itemTip(oo, &w.inventory[items[on]]);
-		const int did = wideService(w.game.gmst("srechargeenchantment", "Recharge Enchanted Item"), "", wide, "Recharge", "Nothing needs recharging", oo ? oo->iconIx : -1);
+		const int did = wideService(w.game.gmst("srechargeenchantment", "Recharge Enchanted Item"), "", wide, tr("Recharge"), tr("Nothing needs recharging"), oo ? oo->iconIx : -1);
 		if (did == 0 && gem >= 0)
 			rechargeItem(items[list2.selected], gem);
 		if (did >= 0 || gem < 0)
@@ -47,7 +48,7 @@ void Session::drawRecharge()
 		return;
 	}
 	if (rows.empty())
-		uiTextCentered(160, 100, 0.45f, col::textDim, "Nothing needs recharging");
+		uiTextCentered(160, 100, 0.45f, col::textDim, tr("Nothing needs recharging"));
 	int pick = uiList(list2, 4, 24, 312, 176, rows, 0.45f, true);
 	if (pick >= 0 && pick < (int)items.size() && gem >= 0)
 	{

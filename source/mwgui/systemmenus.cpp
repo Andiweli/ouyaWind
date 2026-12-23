@@ -1,5 +1,6 @@
 // The Vita's other menus, on its whole display: the game menu, the options with the buttons' page, questions and messages, what
 // a chest or a body holds. The tabbed ones are in menus.cpp
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <citro2d.h>
 #include <cmath>
@@ -29,7 +30,7 @@ void Session::drawWideGameMenu()
 	// (save and quit: the word on screen first, then the save, which takes seconds late in a game, then the quit)
 	if (quitSaving)
 	{
-		B::text(B::kW / 2, B::kH / 2 - 20, 1.1f, B::kBone, quitSaving < 0 ? "Game saved. Closing..." : w.game.gmstLabel("snotifymessage4", "Saving..."), 0);
+		B::text(B::kW / 2, B::kH / 2 - 20, 1.1f, B::kBone, quitSaving < 0 ? tr("Game saved. Closing...") : w.game.gmstLabel("snotifymessage4", "Saving..."), 0);
 		if (quitSaving < 0)
 			wantQuit = true;
 		else if (++quitSaving > 2)
@@ -37,8 +38,8 @@ void Session::drawWideGameMenu()
 		return;
 	}
 	enum { RESUME, QUICKSAVE, SAVES, REST, OPTIONS, QUIT, COUNT };
-	const std::string names[COUNT] = { "Return to game", "Quick save", "Save and load", w.game.gmst("srestmenuxbox", "Rest / Wait"),
-		"Options", "Save and quit" };
+	const std::string names[COUNT] = { tr("Return to game"), tr("Quick save"), tr("Save and load"), w.game.gmst("srestmenuxbox", "Rest / Wait"),
+		tr("Options"), tr("Save and quit") };
 	const bool can = !wantName && pendingMenus.empty();
 	const bool enabled[COUNT] = { true, can, !wantName, restEnabled(), true, can };
 	if (in.down & KEY_DOWN)
@@ -59,7 +60,7 @@ void Session::drawWideGameMenu()
 	B::text(sx, 212, 0.72f, B::kGold, w.game.gmstLabel("slevel", "Level") + " " + std::to_string(w.stats.level) + (c ? " " + c->name : std::string()));
 	B::text(sx, 244, 0.72f, B::kAsh, w.game.cellLabel(w.cellName()));
 	B::text(sx, 270, 0.72f, B::kAsh, dateText());
-	B::hints({ { B::CROSS, "Choose" }, { B::CIRCLE, "Return to game" } }, B::kName);
+	B::hints({ { B::CROSS, tr("Choose") }, { B::CIRCLE, tr("Return to game") } }, B::kName);
 	if (hit < 0 && !(in.down & KEY_B))
 		return;
 	playSound(-1, "Menu Click");
@@ -73,7 +74,7 @@ void Session::drawWideGameMenu()
 	{
 		// (save says so itself)
 		if (!save())
-			notify("The game couldn't be saved.");
+			notify(tr("The game couldn't be saved."));
 	}
 	else if (hit == SAVES)
 	{
@@ -97,7 +98,7 @@ void Session::drawWideOptions()
 	const UiInput kept = uiIn();
 	if (bindingPick >= 0)
 		uiBlock();
-	const int to = B::tabs({ "Game", w.game.gmstLabel("saudio", "Audio"), "Picture", w.game.gmstLabel("scontrols", "Controls"), "Buttons" }, at);
+	const int to = B::tabs({ tr("Game"), w.game.gmstLabel("saudio", "Audio"), tr("Picture"), w.game.gmstLabel("scontrols", "Controls"), tr("Buttons") }, at);
 	if (to >= 0 && to != at)
 	{
 		openScreen(kTabs[to]);
@@ -119,27 +120,27 @@ void Session::drawWideOptions()
 		o.set = [&v, lo, hi, by](float f) { v = lo + (int)roundf(f * (hi - lo) / by) * by; };
 		options.push_back(o);
 	};
-	auto onOff = [](bool on) { return std::string(on ? "On" : "Off"); };
+	auto onOff = [](bool on) { return std::string(on ? tr("On") : tr("Off")); };
 	auto flag = [&](const std::string& name, bool& v, const std::string& note) {
 		options.push_back({ name, onOff(v), note, [&v](int) { v = !v; } });
 	};
 	char buf[48];
 	if (screen == SCR_OPTIONS)
 	{
-		number(w.game.gmstLabel("sdifficulty", "Difficulty"), std::to_string(difficulty), "0 is Morrowind's own. Above it foes hit harder and take less.", difficulty, -100, 100, 10);
-		options.push_back({ "Combat", combatMode == COMBAT_GBAC ? "Glancing blows" : "Morrowind's", combatMode == COMBAT_GBAC
-			? "A miss glances for half the damage, a strong hit can be critical. The same damage on average."
-			: "Every blow is rolled to hit or miss.", [this](int) { combatMode = combatMode == COMBAT_GBAC ? COMBAT_VANILLA : COMBAT_GBAC; } });
-		flag("Damage numbers", hitIndicators, "What each blow does, by the crosshair.");
-		flag("Best attack", bestAttack, "Always the weapon's best attack. Off: how you move chooses chop, slash or thrust.");
-		flag(w.game.gmstLabel("ssubtitles", "Subtitles"), g_subtitles, "Spoken lines are written out.");
-		number("HUD size", std::to_string(g_picture.hud) + "%", "The bars, the weapon and spell, and the map while you play.", g_picture.hud, kHudMinPct, kHudMaxPct, 10);
-		flag("Minimap", g_picture.minimap, "The map in the corner while you play.");
-		options.push_back({ "Performance", onOff(g_picture.stats > 0), "The frame rate and the memory left, along the top.", [](int) { g_picture.stats = g_picture.stats <= 0; } });
+		number(w.game.gmstLabel("sdifficulty", "Difficulty"), std::to_string(difficulty), tr("0 is Morrowind's own. Above it foes hit harder and take less."), difficulty, -100, 100, 10);
+		options.push_back({ tr("Combat"), combatMode == COMBAT_GBAC ? tr("Glancing blows") : tr("Morrowind's"), combatMode == COMBAT_GBAC
+			? tr("A miss glances for half the damage, a strong hit can be critical. The same damage on average.")
+			: tr("Every blow is rolled to hit or miss."), [this](int) { combatMode = combatMode == COMBAT_GBAC ? COMBAT_VANILLA : COMBAT_GBAC; } });
+		flag(tr("Damage numbers"), hitIndicators, tr("What each blow does, by the crosshair."));
+		flag(tr("Best attack"), bestAttack, tr("Always the weapon's best attack. Off: how you move chooses chop, slash or thrust."));
+		flag(w.game.gmstLabel("ssubtitles", "Subtitles"), g_subtitles, tr("Spoken lines are written out."));
+		number(tr("HUD size"), std::to_string(g_picture.hud) + "%", tr("The bars, the weapon and spell, and the map while you play."), g_picture.hud, kHudMinPct, kHudMaxPct, 10);
+		flag(tr("Minimap"), g_picture.minimap, tr("The map in the corner while you play."));
+		options.push_back({ tr("Performance"), onOff(g_picture.stats > 0), tr("The frame rate and the memory left, along the top."), [](int) { g_picture.stats = g_picture.stats <= 0; } });
 	}
 	else if (screen == SCR_AUDIO)
 	{
-		number(w.game.gmstLabel("seffects", "Effects"), std::to_string(effectsVolume) + "%", "Voices, steps, weapons, weather.", effectsVolume, 0, 100, 5);
+		number(w.game.gmstLabel("seffects", "Effects"), std::to_string(effectsVolume) + "%", tr("Voices, steps, weapons, weather."), effectsVolume, 0, 100, 5);
 		number(w.game.gmstLabel("smusic", "Music"), std::to_string(musicVolume) + "%", "", musicVolume, 0, 100, 5);
 	}
 	else if (screen == SCR_DISPLAY)
@@ -154,46 +155,46 @@ void Session::drawWideOptions()
 		for (int k = 0; k < 5; k++)
 			if (d.view == kQuality[k].v[0] && d.detail == kQuality[k].v[1] && d.people == kQuality[k].v[2] && d.motion == kQuality[k].v[3])
 				q = k;
-		options.push_back({ "Quality", q < 0 ? "Custom" : kQuality[q].name, "Sets the four below it. Light is the fastest.", [&d, q](int by) {
+		options.push_back({ tr("Quality"), q < 0 ? tr("Custom") : tr(kQuality[q].name), tr("Sets the four below it. Light is the fastest."), [&d, q](int by) {
 			const int* v = kQuality[q < 0 ? 3 : std::max(0, std::min(4, q + by))].v;
 			d.view = v[0], d.detail = v[1], d.people = v[2], d.motion = v[3];
 		} });
-		number("View distance", percent(d.view), "How far you see outdoors. 100% is Morrowind's own farthest.", d.view, kViewMinPct, kViewMaxPct, 20);
-		number("Small things", percent(d.detail), "How far off plants, crates and the like are drawn.", d.detail, kDetailMinPct, kDetailMaxPct, 25);
-		number("People", percent(d.people), "How far off people are drawn, and drawn in full.", d.people, kPeopleMinPct, kPeopleMaxPct, 25);
+		number(tr("View distance"), percent(d.view), tr("How far you see outdoors. 100% is Morrowind's own farthest."), d.view, kViewMinPct, kViewMaxPct, 20);
+		number(tr("Small things"), percent(d.detail), tr("How far off plants, crates and the like are drawn."), d.detail, kDetailMinPct, kDetailMaxPct, 25);
+		number(tr("People"), percent(d.people), tr("How far off people are drawn, and drawn in full."), d.people, kPeopleMinPct, kPeopleMaxPct, 25);
 		static const char* kMotion[3] = { "Light", "Smooth", "Smoothest" };
-		options.push_back({ "People's movement", kMotion[d.motion], "How often each person in view is animated.", [&d](int by) { d.motion = (d.motion + by + 3) % 3; } });
+		options.push_back({ tr("People's movement"), tr(kMotion[d.motion]), tr("How often each person in view is animated."), [&d](int by) { d.motion = (d.motion + by + 3) % 3; } });
 		// (of its own, not one of Quality's: what it costs is out of proportion to the rest)
-		options.push_back({ "Far detail", d.scenery == 0 ? "Off" : d.scenery == 1 ? "One cell further" : "Two cells further",
-			"Far land and buildings in full, not simplified. Costs a lot of speed.", [&d](int by) { d.scenery = (d.scenery + by + kSceneryMax + 1) % (kSceneryMax + 1); } });
-		options.push_back({ "Keep it smooth", viewMode != VIEW_AUTO ? "Off" : d.aim >= 60 ? "60 a second" : "30 a second",
-			viewMode == VIEW_AUTO ? d.scenery ? "Far detail goes first while the game runs slower than this, then the view closes in."
-				: "The view closes in while the game runs slower than this." : "The view stays as set, however slow.", [this, &d](int by) {
+		options.push_back({ tr("Far detail"), d.scenery == 0 ? tr("Off") : d.scenery == 1 ? tr("One cell further") : tr("Two cells further"),
+			tr("Far land and buildings in full, not simplified. Costs a lot of speed."), [&d](int by) { d.scenery = (d.scenery + by + kSceneryMax + 1) % (kSceneryMax + 1); } });
+		options.push_back({ tr("Keep it smooth"), viewMode != VIEW_AUTO ? tr("Off") : d.aim >= 60 ? tr("60 a second") : tr("30 a second"),
+			viewMode == VIEW_AUTO ? d.scenery ? tr("Far detail goes first while the game runs slower than this, then the view closes in.")
+				: tr("The view closes in while the game runs slower than this.") : tr("The view stays as set, however slow."), [this, &d](int by) {
 				const int at = ((viewMode != VIEW_AUTO ? 0 : d.aim >= 60 ? 2 : 1) + by + 3) % 3;
 				viewMode = at ? VIEW_AUTO : VIEW_MAX;
 				d.aim = at == 1 ? 30 : 60;
 			} });
 #ifdef __ANDROID__
-		options.push_back({ "Frame rate", d.cap == 30 ? "30 steady" : "Up to 60", d.cap == 30 ? "Every picture is shown for the same time: even, but less fluid."
-			: "As fast as each place allows: more fluid, but it varies.", [&d](int) { d.cap = d.cap == 30 ? 60 : 30; } });
+		options.push_back({ tr("Frame rate"), d.cap == 30 ? tr("30 steady") : tr("Up to 60"), d.cap == 30 ? tr("Every picture is shown for the same time: even, but less fluid.")
+			: tr("As fast as each place allows: more fluid, but it varies."), [&d](int) { d.cap = d.cap == 30 ? 60 : 30; } });
 #else                                      // (the Tegra has no antialiasing to spare)
-		options.push_back({ "Antialiasing", d.antialias == 4 ? "4x" : d.antialias == 2 ? "2x" : "Off", "Smooths edges. Changes when Vita-Wind next starts.",
+		options.push_back({ "Antialiasing", d.antialias == 4 ? "4x" : d.antialias == 2 ? "2x" : tr("Off"), "Smooths edges. Changes when Vita-Wind next starts.",
 			[&d](int by) { const int at = ((d.antialias == 4 ? 2 : d.antialias == 2 ? 1 : 0) + by + 3) % 3; d.antialias = at * 2; } });
 #endif
 		snprintf(buf, sizeof(buf), "%.2f", g_gammaPct / 100.0f);
-		number("Brightness", buf, "1.00 is Morrowind's own. Higher helps in daylight.", g_gammaPct, kGammaMinPct, kGammaMaxPct, kGammaStepPct);
+		number(tr("Brightness"), buf, tr("1.00 is Morrowind's own. Higher helps in daylight."), g_gammaPct, kGammaMinPct, kGammaMaxPct, kGammaStepPct);
 	}
 	else
 	{
 		snprintf(buf, sizeof(buf), "%.2fx", g_lookSpeed / 100.0f);
-		number("Look speed", buf, "How fast the right stick turns the view.", g_lookSpeed, kLookMinPct, kLookMaxPct, kLookStepPct);
-		number("Stick dead zone", std::to_string(g_stickZonePct) + "%", "Raise it if the view or your character drifts with the sticks at rest.",
+		number(tr("Look speed"), buf, tr("How fast the right stick turns the view."), g_lookSpeed, kLookMinPct, kLookMaxPct, kLookStepPct);
+		number(tr("Stick dead zone"), std::to_string(g_stickZonePct) + "%", tr("Raise it if the view or your character drifts with the sticks at rest."),
 			g_stickZonePct, kStickZoneMinPct, kStickZoneMaxPct, kStickZoneStepPct);
 #ifndef __ANDROID__
-		number("Gyro aim", g_gyroAim > 0 ? std::to_string(g_gyroAim) + "%" : "Off", g_gyroAim > 0 ? "Turn the Vita to aim. Lay it down and press Triangle if the view drifts."
+		number("Gyro aim", g_gyroAim > 0 ? std::to_string(g_gyroAim) + "%" : tr("Off"), g_gyroAim > 0 ? "Turn the Vita to aim. Lay it down and press Triangle if the view drifts."
 			: "Aim by turning the Vita, along with the right stick.", g_gyroAim, 0, 300, 25);
 #endif
-		flag("Invert look", g_invertY, g_invertY ? "Pushing up looks down." : "Pushing up looks up.");
+		flag(tr("Invert look"), g_invertY, g_invertY ? tr("Pushing up looks down.") : tr("Pushing up looks up."));
 	}
 	const int n = (int)options.size();
 	focus = std::max(0, std::min(focus, n - 1));
@@ -257,7 +258,7 @@ void Session::drawWideOptions()
 			const int c = (int)(powf(i / 15.0f, 1.0f / gammaValue()) * 255.0f + 0.5f);
 			uiRect(x + 20 + i * (w0 - 40) / 16, ny + 28, (w0 - 40) / 16 + 1, 18, C2D_Color32(c, c, c, 255));
 		}
-	B::hints({ { B::SQUARE, "Defaults" }, { B::TRIANGLE, screen == SCR_OPTIONS ? "Console" : screen == SCR_LOOK && g_gyroAim > 0 ? "Calibrate" : "" }, { B::CIRCLE, w.game.gmst("sclose", "Close") } });
+	B::hints({ { B::SQUARE, tr("Defaults") }, { B::TRIANGLE, screen == SCR_OPTIONS ? tr("Console") : screen == SCR_LOOK && g_gyroAim > 0 ? "Calibrate" : "" }, { B::CIRCLE, w.game.gmst("sclose", "Close") } });
 	if (in.down & KEY_Y)
 	{
 		if (screen == SCR_OPTIONS)
@@ -315,7 +316,7 @@ void Session::drawWideButtons(const UiInput& kept)
 	const float x = 90, w0 = B::kW - 2 * x;
 	{
 		const bool on = focus == 0;
-		if (B::choice(x, B::kTop, w0, 46, "Layout", "", on))
+		if (B::choice(x, B::kTop, w0, 46, tr("Layout"), "", on))
 			focus = 0;
 		const float vx = x + w0 - 170, my = B::kTop + 23;
 		const u32 ac = on ? B::kGold : B::fade(B::kAsh, 0.5f);
@@ -334,8 +335,8 @@ void Session::drawWideButtons(const UiInput& kept)
 	if (focus > 0)
 		bindingTop = std::max(focus - fits, std::min(bindingTop, focus - 1));
 	const float cx[2] = { x + 260, x + 520 };
-	B::text(cx[0] + 12, top - 24, 0.6f, B::kAsh, "Tap");
-	B::text(cx[1] + 12, top - 24, 0.6f, B::kAsh, "Hold");
+	B::text(cx[0] + 12, top - 24, 0.6f, B::kAsh, tr("Tap"));
+	B::text(cx[1] + 12, top - 24, 0.6f, B::kAsh, tr("Hold"));
 	if (focus > 0 && (in.down & (KEY_LEFT | KEY_RIGHT)))
 		column = 1 - column;
 	for (int r = 0; r < fits && bindingTop + r < PAD_COUNT; r++)
@@ -360,7 +361,7 @@ void Session::drawWideButtons(const UiInput& kept)
 			const bool here = on && column == c;
 			uiRect(cx[c], ry + 1, 250, rh - 5, here ? B::fade(B::kBronze, 0.75f) : B::fade(B::kNight, 0.55f));
 			B::text(cx[c] + 12, ry + rh / 2 - 2 - uiLineHeight(0.66f) / 2, 0.66f, fixed || act == ACT_NONE ? B::fade(B::kAsh, 0.6f) : here ? B::kBone : B::kGold,
-				fixed ? "-" : act == ACT_NONE ? "Nothing" : actName(act));
+				fixed ? "-" : act == ACT_NONE ? tr("Nothing") : actName(act));
 			if (uiHit(cx[c], ry, 250, rh - 2))
 			{
 				focus = b + 1;
@@ -374,9 +375,9 @@ void Session::drawWideButtons(const UiInput& kept)
 	}
 	B::scrollbar(x + w0 + 6, top, fits * rh, bindingTop * rh, PAD_COUNT * rh);
 	// (a layout without these can't be played)
-	const char* missing = buttonFor(ACT_ACTIVATE) == PAD_COUNT ? "No button activates things" : buttonFor(ACT_MENU) == PAD_COUNT ? "No button opens the menus"
-		: buttonFor(ACT_ATTACK) == PAD_COUNT ? "No button attacks" : nullptr;
-	B::hints({ { B::CROSS, focus ? "Change" : "Next layout" }, { B::CIRCLE, w.game.gmst("sclose", "Close") } }, missing ? missing : focus ? "Start is always the game menu" : presetNote(preset));
+	const char* missing = buttonFor(ACT_ACTIVATE) == PAD_COUNT ? tr("No button activates things") : buttonFor(ACT_MENU) == PAD_COUNT ? tr("No button opens the menus")
+		: buttonFor(ACT_ATTACK) == PAD_COUNT ? tr("No button attacks") : nullptr;
+	B::hints({ { B::CROSS, focus ? tr("Change") : tr("Next layout") }, { B::CIRCLE, w.game.gmst("sclose", "Close") } }, missing ? missing : focus ? tr("Start is always the game menu") : presetNote(preset));
 	if (usePresetNow >= 0)
 	{
 		usePreset(usePresetNow);
@@ -407,7 +408,7 @@ void Session::drawWideButtons(const UiInput& kept)
 	const float lx = B::kW / 2 - 220, lw = 440;
 	uiRect(lx, 40, lw, B::kH - 100, B::kNight);
 	uiFrame(lx, 40, lw, B::kH - 100, "menu_thin_border", col::border);
-	B::text(B::kW / 2, 52, 0.86f, B::kBone, std::string(padButtonName(b)) + (c ? ", held" : ", tapped"), 0);
+	B::text(B::kW / 2, 52, 0.86f, B::kBone, std::string(padButtonName(b)) + (c ? tr(", held") : tr(", tapped")), 0);
 	std::vector<B::Row> rows;
 	std::vector<int> acts;
 	for (int a = 0; a < ACT_COUNT; a++)
@@ -416,11 +417,11 @@ void Session::drawWideButtons(const UiInput& kept)
 			continue;
 		bool held;
 		const int on = a == ACT_NONE ? PAD_COUNT : buttonFor(a, &held);
-		rows.push_back({ actName(a), on == PAD_COUNT ? "" : std::string(held ? "hold " : "") + padButtonName(on), -1, a == act });
+		rows.push_back({ actName(a), on == PAD_COUNT ? "" : std::string(held ? tr("hold ") : "") + padButtonName(on), -1, a == act });
 		acts.push_back(a);
 	}
 	const int pick = B::rows(bindingList, lx + 10, 90, lw - 24, B::kH - 160, 40, rows, true);
-	B::hints({ { B::CROSS, "Choose" }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
+	B::hints({ { B::CROSS, tr("Choose") }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
 	if (pick >= 0)
 	{
 		act = (u8)acts[pick];
@@ -544,7 +545,7 @@ void Session::drawWideContainer()
 		const int was = g.selected;
 		const int pick = B::grid(g, xs[s], gy, gw, gh, cell, cells[s], on);
 		if (cells[s].empty())
-			B::text(xs[s] + gw / 2, gy + 90, 0.76f, B::kAsh, s ? "Nothing" : "Empty", 0);
+			B::text(xs[s] + gw / 2, gy + 90, 0.76f, B::kAsh, s ? tr("Nothing") : tr("Empty"), 0);
 		if (on)
 			picked = pick;
 		else if (pick >= 0 || g.selected != was)
@@ -577,14 +578,14 @@ void Session::drawWideContainer()
 	itemTip(shown, &state);
 	drawTipCard(xs[0] + gw + 24, gy, canPut ? xs[1] - xs[0] - gw - 48 : 580, 412, shown ? shown->iconIx : -1);
 	const bool corpse = (c.recType == REC_NPC_ || c.recType == REC_CREA) && c.dead;
-	B::hints({ { B::CROSS, shown ? (side ? "Put in" : w.game.gmst("stake", "Take")) : "" }, { B::TRIANGLE, c.contents.empty() ? "" : w.game.gmst("stakeall", "Take All") },
+	B::hints({ { B::CROSS, shown ? (side ? tr("Put in") : w.game.gmst("stake", "Take")) : "" }, { B::TRIANGLE, c.contents.empty() ? "" : w.game.gmst("stakeall", "Take All") },
 		{ B::SQUARE, corpse ? w.game.gmst("sdisposeofcorpse", "Dispose of Corpse") : "" }, { B::CIRCLE, w.game.gmst("sclose", "Close") } },
 		std::to_string((int)ceilf(w.encumbrance() - 0.001f)) + " / " + std::to_string((int)(w.game.gmstf("fencumbrancestrmult", 5.0f) * w.stats.attributes[ATTR_STRENGTH])));
 	if (companionSharing && companionWarning)
 	{
 		uiRestore(kept);
 		const int answer = wideConfirm(w.game.gmst("scompanionwarningmessage", "Your mercenary is poorer now than when he contracted with you.  Your mercenary will "
-			"quit if you do not give him gold or goods to bring his Profit to a positive value."), w.game.gmst("scompanionwarningbuttonone", "Let the mercenary quit."), "Go back");
+			"quit if you do not give him gold or goods to bring his Profit to a positive value."), w.game.gmst("scompanionwarningbuttonone", "Let the mercenary quit."), tr("Go back"));
 		if (answer == 1)
 		{
 			companionWarning = companionSharing = false;

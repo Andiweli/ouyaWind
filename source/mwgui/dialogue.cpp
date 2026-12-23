@@ -1,4 +1,5 @@
 // Talking and the services NPCs offer: dialogue, barter, spells, training, travel, arrest
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include "platform/pad.hpp"
 #include <cstdio>
@@ -168,16 +169,16 @@ void Session::drawDialogue()
 			svc.push_back(kind);
 			rows.push_back(w.game.gmst(gmst, fallback));
 		};
-		offer(persuades, SV_PERSUADE, "spersuasion", "Persuasion");
-		offer(merchant, SV_BARTER, "sbarter", "Barter");
-		offer(sells, SV_SPELLS, "sspells", "Spells");
-		offer(travels, SV_TRAVEL, "stravel", "Travel");
-		offer(makesSpells, SV_SPELLMAKE, "sspellmakingmenutitle", "Spellmaking");
-		offer(enchants, SV_ENCHANT, "senchanting", "Enchanting");
-		offer(trains, SV_TRAIN, "strain", "Training");
-		offer(repairs, SV_REPAIR, "srepair", "Repair");
+		offer(persuades, SV_PERSUADE, "spersuasion", tr("Persuasion"));
+		offer(merchant, SV_BARTER, "sbarter", tr("Barter"));
+		offer(sells, SV_SPELLS, "sspells", tr("Spells"));
+		offer(travels, SV_TRAVEL, "stravel", tr("Travel"));
+		offer(makesSpells, SV_SPELLMAKE, "sspellmakingmenutitle", tr("Spellmaking"));
+		offer(enchants, SV_ENCHANT, "senchanting", tr("Enchanting"));
+		offer(trains, SV_TRAIN, "strain", tr("Training"));
+		offer(repairs, SV_REPAIR, "srepair", tr("Repair"));
 		// Share: the companion's things and the player's, both ways, no barter (OpenMW: never refused)
-		offer(shares, SV_SHARE, "scompanionshare", "Share");
+		offer(shares, SV_SHARE, "scompanionshare", tr("Share"));
 		rows.insert(rows.end(), dlg.topics.begin(), dlg.topics.end());
 	}
 	const int lead = (int)svc.size();
@@ -269,7 +270,7 @@ void Session::drawDialogue()
 	if (pick >= lead && pick < (int)rows.size())
 		clicked = -3000 - pick;
 	if (wide)
-		Brand::hints({ { Brand::CROSS, choosing ? "Answer" : dlg.goodbye ? "" : "Ask" }, { Brand::CIRCLE, choosing ? "" : w.game.gmst("sgoodbye", "Goodbye") } },
+		Brand::hints({ { Brand::CROSS, choosing ? tr("Answer") : dlg.goodbye ? "" : tr("Ask") }, { Brand::CIRCLE, choosing ? "" : w.game.gmst("sgoodbye", "Goodbye") } },
 			w.game.gmstLabel("sgold", "Gold") + " " + std::to_string(w.itemCount("gold_001")));
 	bool bye = wide ? !choosing && ((in.down & KEY_B) || uiHit(120, Brand::kH - 46, 160, 46))
 		: uiButton(216, 208, 100, 28, w.game.gmst("sgoodbye", "Goodbye"), false, !choosing) || (!choosing && (in.down & KEY_B));
@@ -310,7 +311,7 @@ void Session::drawPersuade()
 {
 	const Ref& npc = w.refs[dlg.ref];
 	if (!wideScreen())
-		header(w.game.gmst("spersuasion", "Persuasion"), "Disposition " + std::to_string(w.disposition(dlg.ref)));
+		header(w.game.gmst("spersuasion", "Persuasion"), tr("Disposition ") + std::to_string(w.disposition(dlg.ref)));
 	int gold = w.itemCount("gold_001");
 	static const char* gm[6] = { "sadmire", "sintimidate", "staunt", "sbribe 10 gold", "sbribe 100 gold", "sbribe 1000 gold" };
 	static const char* fallback[6] = { "Admire", "Intimidate", "Taunt", "Bribe 10 Gold", "Bribe 100 Gold", "Bribe 1000 Gold" };
@@ -326,7 +327,7 @@ void Session::drawPersuade()
 		// how they feel about the player, large: it is what this changes
 		uiRect(40, 262, 380, 20, B::fade(B::kNight, 0.9f));
 		uiRect(42, 264, 376.0f * d / 100, 16, d < 30 ? col::health : d < 60 ? B::kBronze : col::fatigue);
-		B::text(40, 236, 0.66f, B::kGold, "Disposition");
+		B::text(40, 236, 0.66f, B::kGold, tr("Disposition"));
 		B::text(420, 236, 0.66f, B::kBone, std::to_string(d) + " / 100", 1);
 		// (what they said to the last try)
 		if (!dlg.history.empty())
@@ -345,7 +346,7 @@ void Session::drawPersuade()
 		for (int k = 0; k < 6; k++)
 			rows.push_back({ w.game.gmst(gm[k], fallback[k]), "", -1, false, cost[k] > gold });
 		const int pick = B::rows(list2, 466, 176, 456, 304, 50, rows, true);
-		B::hints({ { B::CROSS, "Try it" }, { B::CIRCLE, w.game.gmst("sback", "Back") } }, w.game.gmstLabel("sgold", "Gold") + " " + std::to_string(gold));
+		B::hints({ { B::CROSS, tr("Try it") }, { B::CIRCLE, w.game.gmst("sback", "Back") } }, w.game.gmstLabel("sgold", "Gold") + " " + std::to_string(gold));
 		if (pick >= 0 && cost[pick] <= gold)
 		{
 			playSound(-1, "Menu Click");

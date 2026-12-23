@@ -103,12 +103,12 @@ std::optional<float> containerExtensions(Ctx& c, const Node& n, World& w, bool o
 				}
 			}
 			if (onPlayer && o && c.host.talking())
-				c.host.notify(gmstFormat(w.game.gmst(count == 1 ? "sNotifyMessage60" : "sNotifyMessage61"), count, o->name));
+				c.host.notify(gmstFormat((count == 1 ? w.game.gmst("sNotifyMessage60", "%s has been added to your inventory.") : w.game.gmst("sNotifyMessage61", "%d %s has been added to your inventory.")), count, o->name));
 			return 0.0f;
 		}
 		int removed = onPlayer ? w.removeItem(id, count) : w.refRemoveItem(*r, id, count);
 		if (onPlayer && o && removed > 0 && c.host.talking())
-			c.host.notify(gmstFormat(w.game.gmst(removed > 1 ? "sNotifyMessage63" : "sNotifyMessage62"), removed, o->name));
+			c.host.notify(gmstFormat((removed > 1 ? w.game.gmst("sNotifyMessage63", "%d %s has been removed from your inventory.") : w.game.gmst("sNotifyMessage62", "%s has been removed from your inventory.")), removed, o->name));
 		return 0.0f;
 	}
 	case F_HASITEMEQUIPPED:

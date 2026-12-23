@@ -1,4 +1,5 @@
 // Each type's rules picked by the record's type (OpenMW's Class::get(ptr), the classes registered in classes.cpp)
+#include "components/lang/lang.hpp"
 #include <cstdio>
 
 #include "mwbase/session.hpp"
@@ -69,6 +70,6 @@ void MWClass::conditionTip(Session& s, const Object& o, const InventoryItem* it)
 		return;
 	char buf[96];
 	int cond = it && it->condition >= 0 ? it->condition : o.health;
-	snprintf(buf, sizeof(buf), "Condition: %d/%d", cond, o.health);
+	snprintf(buf, sizeof(buf), tr("Condition: %d/%d"), cond, o.health);
 	s.tip.emplace_back(buf, col::text);
 }

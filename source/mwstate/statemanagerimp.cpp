@@ -2,6 +2,7 @@
 // by cell file + index with their id, so a save made before the data was re-converted skips references
 // that no longer line up instead of applying their state to the wrong object. Only objects that
 // changed are written; cells not in memory keep theirs in World::cellStates (the same items).
+#include "components/lang/lang.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1734,7 +1735,7 @@ bool Session::start(const char* dataDir, const std::string& startCell, const cha
 				cleanForLoad();
 			startGameScripts();          // saves from before Main ran get it now
 			playMusic(false);
-			notify("Game loaded.");
+			notify(tr("Game loaded."));
 			fromOpenmw = omwIs(savePath);
 			return true;
 		}
@@ -1927,7 +1928,7 @@ bool Session::save()
 	if (!savePath)
 		return false;
 	bool ok = w.saveGame(savePath) == SAVE_WRITTEN;
-	notify(ok ? "Game saved." : "Saving failed.");
+	notify(ok ? tr("Game saved.") : tr("Saving failed."));
 	return ok;
 }
 
@@ -1940,14 +1941,14 @@ void Session::adoptOpenmw()
 		return;
 	fromOpenmw = false;
 	if (g_omwLeftOut)
-		notify("What mods had added was left out.");
+		notify(tr("What mods had added was left out."));
 	if (keepAutosave(dataDir))
 	{
 		autosaveIsImport();
 		autosave();
 	}
 	else
-		notify("The last autosave couldn't be kept. Save this game before going on.");
+		notify(tr("The last autosave couldn't be kept. Save this game before going on."));
 }
 
 void Session::autosave()
@@ -1956,9 +1957,9 @@ void Session::autosave()
 		return;
 	SaveOutcome out = w.saveGame(savePath, false, true);
 	if (out == SAVE_WRITTEN)
-		notify("Game saved.");
+		notify(tr("Game saved."));
 	else if (out == SAVE_FAILED)
-		notify("Saving failed.");
+		notify(tr("Saving failed."));
 }
 
 // Finished background writes, on the main thread: the save's meta line and the notice
@@ -1972,6 +1973,6 @@ void Session::pollSaveWriter()
 	{
 		if (r.ok)
 			writeSaveMeta(r.path.c_str(), r.name, r.place, r.level, sysTimeMs());
-		notify(r.ok ? "Game saved." : "Saving failed.");
+		notify(r.ok ? tr("Game saved.") : tr("Saving failed."));
 	}
 }

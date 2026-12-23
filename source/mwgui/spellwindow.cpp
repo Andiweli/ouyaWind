@@ -1,4 +1,5 @@
 // The magic menu: spells, powers and enchanted items to cast
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "platform/pad.hpp"
 #include <cmath>
@@ -92,7 +93,7 @@ void Session::drawMagic()
 				icons.push_back(firstIcon(*en));
 			}
 	if (rows.empty())
-		uiTextCentered(160, 100, 0.5f, col::textDim, magicTab ? "No spells of this school" : "You know no spells");
+		uiTextCentered(160, 100, 0.5f, col::textDim, magicTab ? tr("No spells of this school") : tr("You know no spells"));
 	if (list.selected >= 0 && list.selected < (int)ids.size())
 	{
 		const std::string& qid = ids[list.selected];

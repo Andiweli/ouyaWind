@@ -1,3 +1,4 @@
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "platform/display.hpp"
 #include "platform/pad.hpp"
@@ -147,8 +148,8 @@ void Session::update(const PlayerInput& inRaw, float dt)
 					if (en->type == ENCH_CONSTANT)
 						for (auto& e : en->effects)
 							if (const Object* o = e.effect == EFF_BLIND ? w.game.object(it) : nullptr)
-								by = " by " + o->name.str();
-			notify("You are blinded" + by + ".");
+								by = tr(" by ") + o->name.str();
+			notify(tr("You are blinded") + by + ".");
 		}
 		blindWas = blind;
 	}
@@ -191,7 +192,7 @@ void Session::update(const PlayerInput& inRaw, float dt)
 	{
 		// (save says so itself)
 		if (!save())
-			notify("The game couldn't be saved.");
+			notify(tr("The game couldn't be saved."));
 	}
 	profAddOther(PROF_O_CONTROLS, t);
 	playerMove(in, dt, t);
@@ -210,7 +211,7 @@ void Session::update(const PlayerInput& inRaw, float dt)
 			f[1] = cy;
 			if (w.time > boundsNoteUntil)
 			{
-				notify("The land beyond here is not converted yet.");
+				notify(tr("The land beyond here is not converted yet."));
 				boundsNoteUntil = w.time + 8.0f;
 			}
 		}

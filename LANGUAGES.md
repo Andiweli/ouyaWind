@@ -34,6 +34,9 @@ words come from your game files, not from Vita-Wind.
 
 ## What changes language
 
+On the OUYA the menus follow the console's own language, German or English (`source/components/lang`). The table below is
+for the other languages, and for the Vita.
+
 | Comes from your game files | Stays English |
 |---|---|
 | Item, NPC, creature, spell and place names | Labels that only exist on the 3DS (Save and quit, Credits, the controls help, Effects volume ...) |

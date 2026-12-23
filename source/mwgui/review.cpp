@@ -1,4 +1,5 @@
 // Character creation: the review screen
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -28,7 +29,7 @@ void Session::drawReview()
 {
 	if (wideScreen())
 	{
-		Brand::heading("Review your information", "");
+		Brand::heading(tr("Review your information"), "");
 		wideStats(true);
 		if (uiIn().down & KEY_A)
 		{
@@ -38,7 +39,7 @@ void Session::drawReview()
 		}
 		return;
 	}
-	header("Review your information");
+	header(tr("Review your information"));
 	const PlayerStats& s = w.stats;
 	const GameData& g = w.game;
 	// health, magicka, fatigue and the attributes on the top screen
@@ -70,9 +71,9 @@ void Session::drawReview()
 		uiText(vx, y, sc, col::header, v);
 	};
 	uiPanel(4, 24, 312, 2 * lh + 6);
-	fact(10, 27, "sname", "Name", s.name);
+	fact(10, 27, "sname", tr("Name"), s.name);
 	fact(164, 27, "srace", "Race", race);
-	fact(10, 27 + lh, "sclass", "Class", cls);
+	fact(10, 27 + lh, "sclass", tr("Class"), cls);
 	fact(164, 27 + lh, "sbirthsign", "Sign", sign);
 	// the skills under their class headings: a list that scrolls
 	std::vector<std::string> rows, right;

@@ -1,4 +1,5 @@
 // A container's (or a corpse's, or a pickpocketed NPC's) items: take and put
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include "platform/pad.hpp"
 #include <cstdio>
@@ -218,7 +219,7 @@ void Session::drawContainer()
 		}
 	}
 	if (cells.empty())
-		uiTextCentered(160, 100, 0.5f, col::textDim, putting ? "Nothing" : "Empty");
+		uiTextCentered(160, 100, 0.5f, col::textDim, putting ? tr("Nothing") : tr("Empty"));
 	bool aKey = uiIn().down & KEY_A;
 	// Tap an item (or A on the selected one) to take it, or on the Inventory page to put it in, as a click does in
 	// Morrowind

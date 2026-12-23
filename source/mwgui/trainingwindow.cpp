@@ -1,4 +1,5 @@
 // Training a skill at an NPC
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include "mwgui/brand.hpp"
 #include "platform/pad.hpp"
@@ -37,9 +38,9 @@ bool Session::trainSkill(int k)
 	int price = trainPrice(k);
 	std::string msg;
 	if (w.itemCount("gold_001") < price)
-		msg = "You don't have enough gold.";
+		msg = tr("You don't have enough gold.");
 	else if (baseSkill(k) >= def.skills[k])
-		msg = "You are already as skilled as your trainer.";
+		msg = tr("You are already as skilled as your trainer.");
 	else if (k < (int)w.game.skills.size() && w.game.skills[k].attribute >= 0 && w.game.skills[k].attribute < 8
 		&& baseSkill(k) >= s.attributes[w.game.skills[k].attribute])
 		msg = w.game.gmst("snotifymessage17", "Your governing attribute is too low to be trained further.");
@@ -73,7 +74,7 @@ void Session::drawTraining()
 	const ActorDef& def = w.game.actors[r.actor];
 	PlayerStats& s = w.stats;
 	int gold = w.itemCount("gold_001");
-	header(w.game.gmst("strain", "Training") + " - " + def.name, "Gold: " + std::to_string(gold));
+	header(w.game.gmst("strain", "Training") + " - " + def.name, tr("Gold: ") + std::to_string(gold));
 	int best[3];
 	trainerSkills(best);
 	std::vector<std::string> rows;
@@ -89,9 +90,9 @@ void Session::drawTraining()
 		std::vector<Brand::Row> wide;
 		for (int j = 0; j < 3; j++)
 			wide.push_back({ skillName(w, best[j]) + "   " + std::to_string(s.skills[best[j]]) + " > " + std::to_string(s.skills[best[j]] + 1),
-				std::to_string(prices[j]) + " gold", -1, false, prices[j] > gold });
+				std::to_string(prices[j]) + tr(" gold"), -1, false, prices[j] > gold });
 		tip.clear();
-		const int did = wideService(w.game.gmst("strain", "Training") + ", " + def.name, "Gold: " + std::to_string(gold), wide, "Train, two hours", "", -1);
+		const int did = wideService(w.game.gmst("strain", "Training") + ", " + def.name, tr("Gold: ") + std::to_string(gold), wide, tr("Train, two hours"), "", -1);
 		if (did == 0)
 			trainSkill(best[list2.selected]);
 		else if (did == 1)

@@ -1,4 +1,5 @@
 // Weapons (OpenMW's MWClass::Weapon): their tooltip
+#include "components/lang/lang.hpp"
 #include <cstdio>
 
 #include "mwbase/session.hpp"
@@ -25,12 +26,12 @@ void MWClass::Weapon::toolTipStats(Session& s, const Object& o, const InventoryI
 	}
 	bool ranged = o.subtype >= WEAP_BOW && o.subtype <= WEAP_BOLT;
 	if (ranged)
-		snprintf(buf, sizeof(buf), "Attack: %d - %d", o.chop[0], o.chop[1]), s.tip.emplace_back(buf, col::text);
+		snprintf(buf, sizeof(buf), tr("Attack: %d - %d"), o.chop[0], o.chop[1]), s.tip.emplace_back(buf, col::text);
 	else
 	{
-		snprintf(buf, sizeof(buf), "Chop: %d - %d", o.chop[0], o.chop[1]), s.tip.emplace_back(buf, col::text);
-		snprintf(buf, sizeof(buf), "Slash: %d - %d", o.slash[0], o.slash[1]), s.tip.emplace_back(buf, col::text);
-		snprintf(buf, sizeof(buf), "Thrust: %d - %d", o.thrust[0], o.thrust[1]), s.tip.emplace_back(buf, col::text);
+		snprintf(buf, sizeof(buf), tr("Chop: %d - %d"), o.chop[0], o.chop[1]), s.tip.emplace_back(buf, col::text);
+		snprintf(buf, sizeof(buf), tr("Slash: %d - %d"), o.slash[0], o.slash[1]), s.tip.emplace_back(buf, col::text);
+		snprintf(buf, sizeof(buf), tr("Thrust: %d - %d"), o.thrust[0], o.thrust[1]), s.tip.emplace_back(buf, col::text);
 	}
 	conditionTip(s, o, it);
 }

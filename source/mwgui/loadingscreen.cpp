@@ -1,4 +1,5 @@
 // Loading screens, the logos and the title screen (mwgui/loadingscreen.hpp)
+#include "components/lang/lang.hpp"
 #include "platform/sys.hpp"
 #include "platform/pad.hpp"
 #include <citro2d.h>
@@ -323,7 +324,7 @@ void startupMovie(C3D_RenderTarget* top, C3D_RenderTarget* bottom, const char* d
 		}
 		uiClearBottom(bottom, C2D_Color32(0, 0, 0, 255));
 		C2D_SceneBegin(bottom);
-		uiTextCentered(160, 110, 0.45f, col::textDim, kOneScreen ? NAME_CROSS ": skip" : "A: skip");
+		uiTextCentered(160, 110, 0.45f, col::textDim, kOneScreen ? tr(NAME_CROSS ": skip") : "A: skip");
 		C3D_FrameEnd(0);
 	}
 	fclose(f);
@@ -428,7 +429,7 @@ static std::string titleScreenWide(const char* dataDir, const char* notice)
 			std::string note;
 			if (items[i] == CONTINUE)
 				note = saves[newest].place.empty() ? saves[newest].title : saves[newest].place;
-			if (choice(left + i * mw, my, mw - 8, mh, kWords[items[i]], note, on) || (on && !loading && (down & KEY_A)))
+			if (choice(left + i * mw, my, mw - 8, mh, tr(kWords[items[i]]), note, on) || (on && !loading && (down & KEY_A)))
 				chosen = items[i], focus = (int)i;
 		}
 		// the saves, on the right, once asked for
@@ -437,7 +438,7 @@ static std::string titleScreenWide(const char* dataDir, const char* notice)
 			const float px = 200, py = 40 + 20 * (1.0f - shown), pw = kW - 2 * 200, ph = 340, rh = 58;
 			plate(px, py, pw, ph, 0.80f * shown);
 			uiRect(px, py, pw, 2, fade(kBronze, shown));
-			Brand::text(px + 20, py + 12, 0.95f, fade(kBone, shown), "Load game");
+			Brand::text(px + 20, py + 12, 0.95f, fade(kBone, shown), tr("Load game"));
 			const float ly = py + 58, lh = ph - 70;
 			const int n = (int)saves.size();
 			if (loading)
@@ -479,9 +480,9 @@ static std::string titleScreenWide(const char* dataDir, const char* notice)
 			plate(0, 20, kW, 44, 0.8f);
 			Brand::text(kW / 2, 28, 0.74f, C2D_Color32(240, 110, 90, 255), notice, 0);
 		}
-		float hx = hint(CROSS, kMargin, kH - 34, loading ? "Load" : "Choose");
+		float hx = hint(CROSS, kMargin, kH - 34, loading ? tr("Load") : tr("Choose"));
 		if (loading)
-			hint(CIRCLE, hx, kH - 34, "Back");
+			hint(CIRCLE, hx, kH - 34, tr("Back"));
 		Brand::text(kW - kMargin, kH - 32, 0.56f, kAsh, kName, 1);
 		C3D_FrameEnd(0);
 		if (result != "\x01")
@@ -620,7 +621,7 @@ std::string titleScreen(C3D_RenderTarget* top, C3D_RenderTarget* bottom, const c
 		C2D_SceneBegin(bottom);
 		uiRect(0, 0, 320, 20, col::panelLight);
 		uiRect(0, 20, 320, 1, col::border);
-		uiText(6, 2, 0.55f, col::header, "Load game");
+		uiText(6, 2, 0.55f, col::header, tr("Load game"));
 		// (whose saves: all, or one character's; the list of characters, while it is open, takes the screen)
 		if (!uiSaveFilter(filter, list, saves, 24, 22))
 		{
@@ -633,9 +634,9 @@ std::string titleScreen(C3D_RenderTarget* top, C3D_RenderTarget* bottom, const c
 			int pick = uiSaveList(list, shown, 4, 50, 312, 150);
 			if (down & KEY_RIGHT) focus = (focus + 1) % 2;
 			if (down & KEY_LEFT) focus = (focus + 1) % 2;
-			if (uiButton(4, 208, 154, 28, "New game", focus == 0))
+			if (uiButton(4, 208, 154, 28, tr("New game"), focus == 0))
 				result = "";
-			bool load = uiButton(162, 208, 154, 28, "Load", focus == 1) || (pick >= 0 && (down & KEY_A) && focus == 1);
+			bool load = uiButton(162, 208, 154, 28, tr("Load"), focus == 1) || (pick >= 0 && (down & KEY_A) && focus == 1);
 			if (load && list.selected >= 0 && list.selected < (int)shown.size())
 				result = saves[at[list.selected]].path;
 		}

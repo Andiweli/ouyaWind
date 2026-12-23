@@ -1,4 +1,5 @@
 // Armor (OpenMW's MWClass::Armor): its tooltip
+#include "components/lang/lang.hpp"
 #include <cstdio>
 
 #include "mwbase/session.hpp"
@@ -17,7 +18,7 @@ void MWClass::Armor::toolTipStats(Session& s, const Object& o, const InventoryIt
 		s.tip.emplace_back(typeLabel + " " + skillName(w, s.armorSkill(&o)), col::textDim);
 	}
 	char buf[96];
-	snprintf(buf, sizeof(buf), "Armor Rating: %d", o.armor);
+	snprintf(buf, sizeof(buf), tr("Armor Rating: %d"), o.armor);
 	s.tip.emplace_back(buf, col::text);
 	conditionTip(s, o, it);
 }

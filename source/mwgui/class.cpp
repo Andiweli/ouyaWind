@@ -1,4 +1,5 @@
 // Character creation: the class menus (pick, the quiz, make one's own)
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "mwgui/brand.hpp"
 #include "platform/pad.hpp"
@@ -12,7 +13,7 @@
 
 void Session::drawClassMethod()
 {
-	const std::string words = "Socucius Ergalla needs to record your class. How would you like to do this?";
+	const std::string words = tr("Socucius Ergalla needs to record your class. How would you like to do this?");
 	const std::string ways[3] = { w.game.gmst("sclasschoicemenu1", "Answer his questions"), w.game.gmst("sclasschoicemenu2", "Pick from the class list"),
 		w.game.gmst("sclasschoicemenu3", "Create a custom class") };
 	int b = -1;
@@ -72,7 +73,7 @@ static void classModal(Session& s, const ClassDef& c, const std::string& title =
 
 void Session::drawClassList()
 {
-	header("Choose your class");
+	header(tr("Choose your class"));
 	std::vector<const ClassDef*> classes;
 	std::vector<std::string> rows;
 	for (auto& c : w.game.classes)
@@ -84,7 +85,7 @@ void Session::drawClassList()
 	if (wideScreen())
 	{
 		namespace B = Brand;
-		B::heading("Choose your class", "");
+		B::heading(tr("Choose your class"), "");
 		std::vector<B::Row> wide;
 		for (auto& r : rows)
 			wide.push_back({ r });
@@ -165,7 +166,7 @@ void Session::drawClassQuiz()
 	const float left = wide ? 120.0f : 0.0f, across = wide ? 720.0f : 320.0f;
 	const float top = wide ? 72.0f : 22.0f, bottom = wide ? 490.0f : 240.0f, qs = wide ? 0.84f : 0.45f, as = wide ? 0.74f : 0.42f, pad = wide ? 9.0f : 3.0f;
 	if (wide)
-		Brand::heading("Question " + std::to_string(quizIndex + 1) + " of " + std::to_string(w.game.quiz.size()), "");
+		Brand::heading(trf("Question %1 of %2", { std::to_string(quizIndex + 1), std::to_string(w.game.quiz.size()) }), "");
 	std::vector<std::string> ql = uiWrap(q.question, across - 20, qs);
 	float lh = uiLineHeight(qs), lha = uiLineHeight(as);
 	std::vector<std::string> al[3];
@@ -210,7 +211,7 @@ void Session::drawClassQuiz()
 	C2D_Flush();
 	C2D_ClipOff();
 	if (wide)
-		Brand::hints({ { Brand::CROSS, "Answer" } });
+		Brand::hints({ { Brand::CROSS, tr("Answer") } });
 	if (in.down & KEY_A)
 		answer = focus;
 	if (answer >= 0)
@@ -240,7 +241,7 @@ void Session::drawClassResult()
 	if (wideScreen())
 	{
 		namespace B = Brand;
-		B::heading("Your personality and past reflect a " + c->name, "");
+		B::heading(trf("Your personality and past reflect a %1", { c->name }), "");
 		wideClassCard(*c, 130, 72, 700, 420);
 		B::hints({ { B::CROSS, w.game.gmst("sok", "OK") }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
 		if (uiIn().down & KEY_A)
@@ -390,7 +391,7 @@ void Session::wideClassCard(const ClassDef& c, float x, float y, float cw, float
 	B::text(x + 16, y + 14, 1.0f, B::kBone, c.name);
 	B::text(x + 16, y + 54, 0.66f, B::kGold, w.game.gmstLabel("sspecialization", "Specialization"));
 	B::text(x + 16, y + 75, 0.70f, B::kBone, specName(w, c.specialization));
-	B::text(x + 16, y + 104, 0.66f, B::kGold, "Favored attributes");
+	B::text(x + 16, y + 104, 0.66f, B::kGold, tr("Favored attributes"));
 	B::text(x + 16, y + 125, 0.70f, B::kBone, attrName(w, c.attributes[0]) + ", " + attrName(w, c.attributes[1]));
 	const float half = (cw - 32) / 2;
 	for (int m = 0; m < 2; m++)
@@ -418,18 +419,18 @@ void Session::drawWideClassCreate()
 	const UiInput kept = uiIn();
 	if (classPicking >= 0)
 		uiBlock();
-	B::heading("Create your class", "");
+	B::heading(tr("Create your class"), "");
 	auto value = [&](int f) {
 		return f == CF_NAME ? c.name : f == CF_SPEC ? specName(w, c.specialization) : f <= CF_ATTR1 ? attrName(w, c.attributes[f - CF_ATTR0])
-			: f < CF_DESC ? skillName(w, classSkill(c, f)) : c.desc.empty() ? "None" : c.desc.substr(0, 34) + (c.desc.size() > 34 ? "..." : "");
+			: f < CF_DESC ? skillName(w, classSkill(c, f)) : c.desc.empty() ? tr("None") : c.desc.substr(0, 34) + (c.desc.size() > 34 ? "..." : "");
 	};
 	std::vector<B::Row> rows;
 	for (int f = CF_NAME; f <= CF_DESC; f++)
 		rows.push_back({ f == CF_NAME ? w.game.gmstLabel("sname", "Name") : f == CF_SPEC ? w.game.gmstLabel("sspecialization", "Specialization")
-			: f <= CF_ATTR1 ? "Favored attribute " + std::to_string(f - CF_ATTR0 + 1) : f < CF_MINOR0 ? "Major skill " + std::to_string(f - CF_MAJOR0 + 1)
-			: f < CF_DESC ? "Minor skill " + std::to_string(f - CF_MINOR0 + 1) : w.game.gmstLabel("screateclassmenu1", "Class Description"), value(f) });
+			: f <= CF_ATTR1 ? tr("Favored attribute ") + std::to_string(f - CF_ATTR0 + 1) : f < CF_MINOR0 ? tr("Major skill ") + std::to_string(f - CF_MAJOR0 + 1)
+			: f < CF_DESC ? tr("Minor skill ") + std::to_string(f - CF_MINOR0 + 1) : w.game.gmstLabel("screateclassmenu1", "Class Description"), value(f) });
 	const int pick = B::rows(list, 150, 70, 660, 424, 28, rows, true);
-	B::hints({ { B::CROSS, "Change" }, { B::TRIANGLE, w.game.gmst("sok", "OK") }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
+	B::hints({ { B::CROSS, tr("Change") }, { B::TRIANGLE, w.game.gmst("sok", "OK") }, { B::CIRCLE, w.game.gmst("sback", "Back") } });
 	if (classPicking < 0)
 	{
 		const UiInput& in = uiIn();
@@ -502,7 +503,7 @@ void Session::drawWideClassCreate()
 		}
 	}
 	classPickCursor = cc * 16 + cr;
-	B::hints({ { B::CROSS, "Choose" }, { B::CIRCLE, w.game.gmst("scancel", "Cancel") } });
+	B::hints({ { B::CROSS, tr("Choose") }, { B::CIRCLE, w.game.gmst("scancel", "Cancel") } });
 	if (chosen >= 0)
 	{
 		logf("chargen: class field %d = %d", classPicking, chosen);
@@ -529,7 +530,7 @@ void Session::drawClassCreate()
 	}
 	ClassDef& c = classDraft;
 	const UiInput& in = uiIn();
-	header("Create your class");
+	header(tr("Create your class"));
 
 	// ---- a field's choices, over the form: tap one (or move to it with the D-pad), then OK or A; B or Cancel leaves
 	// the field as it was. The skills are taller than their area and scroll: drag, the circle pad, or the D-pad's

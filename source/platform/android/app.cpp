@@ -1,4 +1,5 @@
 // platform/android/app.hpp: the activity's side (android/app/src/main/java/com/ast/ouyawind/MainActivity.java)
+#include "components/lang/lang.hpp"
 #include "platform/android/app.hpp"
 #include "platform/android/files.hpp"
 #include "platform/pad.hpp"
@@ -160,7 +161,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*)
 	return JNI_VERSION_1_6;
 }
 
-JNIEXPORT void JNICALL Java_com_ast_ouyawind_MainActivity_nativeStart(JNIEnv* env, jclass, jstring storage)
+JNIEXPORT void JNICALL Java_com_ast_ouyawind_MainActivity_nativeStart(JNIEnv* env, jclass, jstring storage, jstring language)
 {
 	if (s_started)
 		return;
@@ -169,6 +170,9 @@ JNIEXPORT void JNICALL Java_com_ast_ouyawind_MainActivity_nativeStart(JNIEnv* en
 	const char* dir = env->GetStringUTFChars(storage, nullptr);
 	filesInit(dir);
 	env->ReleaseStringUTFChars(storage, dir);
+	const char* iso = env->GetStringUTFChars(language, nullptr);
+	langSystem(appConfig("language", iso).c_str());
+	env->ReleaseStringUTFChars(language, iso);
 	pthread_attr_t a;
 	pthread_attr_init(&a);
 	pthread_attr_setstacksize(&a, 2 * 1024 * 1024);

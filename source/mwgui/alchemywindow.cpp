@@ -1,4 +1,5 @@
 // The alchemy screen a mortar and pestle opens
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include "mwgui/brand.hpp"
 #include "platform/pad.hpp"
@@ -38,7 +39,7 @@ void Session::drawAlchemy()
 				}
 			}
 	if (cells.empty())
-		uiTextCentered(78, 100, 0.45f, col::textDim, "No ingredients");
+		uiTextCentered(78, 100, 0.45f, col::textDim, tr("No ingredients"));
 	int pick = uiItemGrid(craftGrid, 4, 24, 148, 160, cells);
 	if (craftGrid.selected >= 0 && craftGrid.selected < (int)cells.size())
 		uiTextCentered(78, 188, 0.36f, col::text, cells[craftGrid.selected].label);

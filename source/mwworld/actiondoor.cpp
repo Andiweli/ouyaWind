@@ -1,4 +1,5 @@
 // Doors: locks, load doors, opening and closing
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -58,7 +59,7 @@ void Session::useDoor(int ref)
 		int dest = r.destUnconverted ? -1 : r.destHasGrid ? w.gridCell(r.destGrid[0], r.destGrid[1]) : w.cellIndex(r.destCell);
 		if (dest < 0 && !r.destEnd)
 		{
-			notify(w.game.cellLabel(r.destCell) + " is not converted yet.");
+			notify(trf("%1 is not converted yet.", { w.game.cellLabel(r.destCell) }));
 			return;
 		}
 		if (r.obj && !r.obj->openSound.empty())

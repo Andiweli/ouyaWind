@@ -9,6 +9,7 @@
 //   restore / damage / drain / fire / frost / shock / poison health, magicka, fatigue (per second over
 //   the duration, all at once for other actors), fortify attribute / skill / health / magicka /
 //   fatigue / attack, shield (armor), jump, levitate (fly), swift swim.
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -29,7 +30,7 @@ void Session::castItem(const std::string& itemId)
 			item = &it;
 	if (!item)
 	{
-		notify("You don't have that item any more.");
+		notify(tr("You don't have that item any more."));
 		w.stats.selectedSpell.clear();
 		return;
 	}
@@ -72,14 +73,14 @@ void Session::castSpell()
 	auto it = w.game.spells.find(w.stats.selectedSpell);
 	if (it == w.game.spells.end())
 	{
-		notify("Choose a spell on the Magic screen first.");
+		notify(tr("Choose a spell on the Magic screen first."));
 		return;
 	}
 	const SpellDef& sp = it->second;
 	PlayerStats& s = w.stats;
 	if (w.effectTotal(EFF_SILENCE) > 0.0f)
 	{
-		notify("You are silenced and can't cast spells.");
+		notify(tr("You are silenced and can't cast spells."));
 		return;
 	}
 	if (sp.type == 5)
@@ -88,14 +89,14 @@ void Session::castSpell()
 		auto used = s.powerUsedDay.find(sp.id);
 		if (used != s.powerUsedDay.end() && used->second == day)
 		{
-			notify("You can use that power only once a day.");
+			notify(tr("You can use that power only once a day."));
 			return;
 		}
 		s.powerUsedDay[lower(sp.id)] = day;
 	}
 	else if (s.magicka < sp.cost)
 	{
-		notify("You don't have enough magicka.");
+		notify(tr("You don't have enough magicka."));
 		return;
 	}
 	else
@@ -154,7 +155,7 @@ void Session::finishCast()
 		static const char* failure[6] = { "Spell Failure Alteration", "Spell Failure Conjuration",
 			"Spell Failure Destruction", "Spell Failure Illusion", "Spell Failure Mysticism", "Spell Failure Restoration" };
 		playSound(-1, failure[school >= 0 && school < 6 ? school : 2]);
-		notify("You failed casting the spell.");
+		notify(tr("You failed casting the spell."));
 		if (testLegit)
 			monitorOnce(("legitcastfail:" + sp.id).c_str(), "%s failed its cast roll (chance %d%%) in a LEGIT run", sp.id.c_str(), (int)castChance(sp));
 		return;
@@ -309,7 +310,7 @@ void Session::releaseSpell(const SpellDef& sp, int school)
 				else if (o.lockLevel > 0)
 				{
 					playSound(this->target, "Open Lock Fail");
-					notify("The lock is too strong for the spell.");
+					notify(tr("The lock is too strong for the spell."));
 				}
 			}
 			else if (o.lockLevel < m)

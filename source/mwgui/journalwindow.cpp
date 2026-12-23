@@ -1,4 +1,5 @@
 // The journal screen: entries by questline, pages
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "platform/pad.hpp"
 #include <cctype>
@@ -54,12 +55,12 @@ void Session::drawJournal()
 	const UiInput& in = uiIn();
 	int tab = journalTab;
 	if ((in.down & (KEY_L | KEY_R)) && !journalPicking) tab = 1 - tab;
-	if (uiButton(4, 24, 100, 18, "Entries", tab == 0) && !journalPicking) tab = 0;
+	if (uiButton(4, 24, 100, 18, tr("Entries"), tab == 0) && !journalPicking) tab = 0;
 	if (uiButton(108, 24, 100, 18, w.game.gmst("stopics", "Topics"), tab == 1) && !journalPicking) tab = 1;
 	// Search (tap: the system keyboard): the topics whose name holds the text, the entries that do
 	// (A belongs to the text's links and the topic index, so neither the tabs nor Search answer it)
 	bool searching = !journalSearch.empty();
-	if (uiButton(212, 24, searching ? 82 : 104, 18, searching ? journalSearch : "Search", searching) && !(in.down & KEY_A)
+	if (uiButton(212, 24, searching ? 82 : 104, 18, searching ? journalSearch : tr("Search"), searching) && !(in.down & KEY_A)
 		&& !journalPicking)
 	{
 		playSound(-1, "Menu Click");
@@ -163,7 +164,7 @@ void Session::drawJournal()
 			for (int k = journalPage * kJournalPageEntries; k < (int)journalShown.size() && k < (journalPage + 1) * kJournalPageEntries; k++)
 				text += entryText(w.journal[journalShown[k]]) + "\n\n";
 			if (text.empty())
-				text = !find.empty() ? "Nothing found." : w.journal.empty() ? "No entries yet." : "No entries for this questline.";
+				text = !find.empty() ? tr("Nothing found.") : w.journal.empty() ? "No entries yet." : "No entries for this questline.";
 			return text;
 		}, 0);
 	}
@@ -175,7 +176,7 @@ void Session::drawJournal()
 			if (found(t))
 				names.push_back(t);
 		if (names.empty())
-			uiTextCentered(160, 110, 0.45f, col::textDim, topics.empty() ? "No topics yet." : "Nothing found.");
+			uiTextCentered(160, 110, 0.45f, col::textDim, topics.empty() ? "No topics yet." : tr("Nothing found."));
 		int pick = uiList(list2, 4, 44, 312, 160, names, 0.45f, true);
 		if (pick >= 0 && pick < (int)names.size())
 			journalTopic = names[pick];
@@ -280,7 +281,7 @@ void Session::wideJournal()
 	namespace B = Brand;
 	const UiInput& in = uiIn();
 	const std::string find = lower(journalSearch);
-	const int tab = B::filters({ "Entries", w.game.gmst("stopics", "Topics") }, journalTab, 24, B::kTop, 272, menuAbove);
+	const int tab = B::filters({ tr("Entries"), w.game.gmst("stopics", "Topics") }, journalTab, 24, B::kTop, 272, menuAbove);
 	if (tab != journalTab)
 	{
 		journalTab = tab;
@@ -335,7 +336,7 @@ void Session::wideJournal()
 		for (int c = 0; c <= kQuestLineCount; c++)
 			if (c == 0 || journalCatCount[c] > 0)
 			{
-				rows.push_back({ c == 0 ? "All quests" : kQuestLines[c - 1].name, std::to_string(journalCatCount[c]) });
+				rows.push_back({ tr(c == 0 ? tr("All quests") : kQuestLines[c - 1].name), std::to_string(journalCatCount[c]) });
 				cats.push_back(c);
 			}
 		B::rows(journalCatList, 24, ly, 272, lh, 38, rows, !inPage && !menuAbove, &above);
@@ -390,7 +391,7 @@ void Session::wideJournal()
 				text += l + "\n\n";
 		}
 		if (text.empty())
-			text = !find.empty() ? "Nothing found." : "Nothing here yet.";
+			text = !find.empty() ? tr("Nothing found.") : tr("Nothing here yet.");
 		HyperText h = dialogueHyperText(w.game, text, topicKeys, topicIds);
 		text = h.text;
 		for (auto& m : h.links)
@@ -398,8 +399,8 @@ void Session::wideJournal()
 				links.push_back({ m.begin, m.end, m.keyword });
 	}
 	const int hit = uiLinkTextBox(journalText, rev, px + 14, py + 10, pw - 28, ph - 20, text, links, 0.76f, inPage);
-	B::hints({ { B::CROSS, inPage ? "Open the topic" : "Read" }, { B::SQUARE, journalTab == 0 && journalPage < pages - 1 ? "Older" : "" },
-		{ B::TRIANGLE, journalTab == 0 && journalPage > 0 ? "Newer" : "" }, { B::CIRCLE, inPage ? w.game.gmst("sback", "Back") : w.game.gmst("sclose", "Close") } },
+	B::hints({ { B::CROSS, inPage ? tr("Open the topic") : tr("Read") }, { B::SQUARE, journalTab == 0 && journalPage < pages - 1 ? tr("Older") : "" },
+		{ B::TRIANGLE, journalTab == 0 && journalPage > 0 ? tr("Newer") : "" }, { B::CIRCLE, inPage ? w.game.gmst("sback", "Back") : w.game.gmst("sclose", "Close") } },
 		journalTab == 0 && pages > 1 ? std::to_string(journalPage + 1) + " / " + std::to_string(pages) : dateText());
 	if (hit >= 0 && hit < (int)topics.size())
 	{

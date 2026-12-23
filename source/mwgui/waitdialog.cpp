@@ -1,3 +1,4 @@
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include "mwgui/brand.hpp"
 #include "platform/pad.hpp"
@@ -196,7 +197,7 @@ void Session::drawRest()
 	{
 		// The hours pass a few frames each; a script's WakeUpPC or B ends it early
 		char buf[64];
-		snprintf(buf, sizeof(buf), "%s  %d / %d", restSleep ? "Resting" : "Waiting", restDone, restTotal);
+		snprintf(buf, sizeof(buf), "%s  %d / %d", restSleep ? tr("Resting") : tr("Waiting"), restDone, restTotal);
 		uiTextCentered(160, 96, 0.5f, col::text, buf);
 		uiBar(40, 120, 240, 12, restTotal > 0 ? (float)restDone / restTotal : 1.0f, col::header);
 		bool stop = uiButton(110, 196, 100, 32, w.game.gmst("scancel", "Cancel"), true) || (in.down & KEY_B);
@@ -225,7 +226,7 @@ void Session::drawRest()
 	uiRect(knob - 4, 108, 8, 20, col::header);
 	uiTextCentered(160, 138, 0.5f, col::text, std::to_string(restHours) + " " + w.game.gmst("srestmenu2", "Hours"));
 	if (restSleep && s.levelProgress >= levelUpTotal())
-		uiTextCentered(160, 164, 0.42f, col::header, "You will level up when you wake.");
+		uiTextCentered(160, 164, 0.42f, col::header, tr("You will level up when you wake."));
 
 	std::vector<std::string> labels;
 	if (restSleep)

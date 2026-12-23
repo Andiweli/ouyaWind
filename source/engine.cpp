@@ -1,6 +1,7 @@
 // The game (Engine): start-up, the title screen, loading, input and the frame loop, shared by the Vita build and the PC
 // test build. Each build's entry file (source/platform/vita/main.cpp, tools/test/native/main_native.cpp) is a few lines:
 // what differs between them goes through platform/platform.hpp and the platform's headers, so the two can't drift apart.
+#include "components/lang/lang.hpp"
 #include "platform/sys.hpp"
 #include "platform/gpumem.hpp"
 #include "platform/pad.hpp"
@@ -160,6 +161,7 @@ bool Engine::prepare()
 		platformDown();
 		return false;
 	}
+	gameWordsRead(dataDir);                  // (the title is before the game's own reading)
 	int maxTex = dataMaxTex(dataDir);
 	logf("data: textures up to %d texels%s", maxTex, maxTex ? "" : " (not recorded: converted before max_tex)");
 	if (!audioInit(dataDir))
@@ -387,7 +389,7 @@ bool Engine::frame()
 		else
 		{
 			char name[32] = {};
-			bool confirmed = textInput(name, sizeof(name), "What is your name?", "", TEXT_INPUT_NORMAL, 24, true);
+			bool confirmed = textInput(name, sizeof(name), tr("What is your name?"), "", TEXT_INPUT_NORMAL, 24, true);
 			session->setName(confirmed ? name : "Stranger");
 			lastTick = sysTick();
 		}
@@ -406,12 +408,12 @@ bool Engine::frame()
 			bool classDesc = session->wantText == Session::TEXT_CLASSDESC;  // the made class's description (may be empty)
 			bool offer = session->wantText == Session::TEXT_OFFER;          // the gold offered in a barter: the number pad
 			bool count = session->wantText == Session::TEXT_BARTERCOUNT;  // how many of a stack: the number pad, no more digits than the stack has
-			std::string countHint = "How many? At most " + std::to_string(session->barterCountMax);
+			std::string countHint = trf("How many? At most %1", { std::to_string(session->barterCountMax) });
 			int maxChars = offer ? 6 : count ? (int)std::to_string(session->barterCountMax).size()
 				: console || classDesc ? 200 : 31;
-			const char* hint = offer ? "Your offer (gold)" : count ? countHint.c_str() : console ? "Script line, e.g. Player->AddItem gold_001 100" : search ? "Search"
-				: classDesc ? "Describe your class" : session->wantText == Session::TEXT_CLASSNAME ? "Name your class"
-				: session->screen == SCR_ENCHANT ? "Name the item" : "Name the spell";
+			const char* hint = offer ? tr("Your offer (gold)") : count ? countHint.c_str() : console ? tr("Script line, e.g. Player->AddItem gold_001 100") : search ? tr("Search")
+				: classDesc ? tr("Describe your class") : session->wantText == Session::TEXT_CLASSNAME ? tr("Name your class")
+				: session->screen == SCR_ENCHANT ? tr("Name the item") : tr("Name the spell");
 			bool confirmed = textInput(text, sizeof(text), hint, session->textNow().c_str(),
 				offer || count ? TEXT_INPUT_NUMBER : TEXT_INPUT_NORMAL, maxChars, !search && !console && !classDesc && !offer);
 			session->setText(confirmed, text);

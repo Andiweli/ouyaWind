@@ -1,6 +1,7 @@
 // The Vita's windows for what people sell and do, and for the rest of a day, on its whole display: a list with what is known of
 // the one chosen beside it (spells, training, travel, repair, recharging, persuasion), trade, books, rest, saves, alchemy.
 // Each window's rules stay in its own file, where the PC test build's two-screen window is too
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <citro2d.h>
 #include <cmath>
@@ -176,13 +177,13 @@ void Session::drawWideBarter()
 		while (title.size() > 4 && uiTextWidth(title, 0.86f) > gw - 90)
 			title = title.substr(0, title.size() - 4) + "...";
 		B::text(xs[s], 32, 0.86f, on ? B::kBone : B::kAsh, title);
-		B::text(xs[s] + gw, 38, 0.62f, B::kGold, std::to_string(purse[s]) + " gold", 1);
+		B::text(xs[s] + gw, 38, 0.62f, B::kGold, std::to_string(purse[s]) + tr(" gold"), 1);
 		uiRect(xs[s], 62, gw, on ? 2 : 1, on ? B::kGold : B::fade(B::kBronze, 0.6f));
 		UiGrid& g = on ? grid : containerGrid[s];
 		const int was = g.selected;
 		const int pick = B::grid(g, xs[s], gy, gw, gh, cell, sides[s].cells, on);
 		if (sides[s].cells.empty())
-			B::text(xs[s] + gw / 2, gy + 110, 0.7f, B::kAsh, s ? "Nothing they would buy" : "Nothing for sale", 0);
+			B::text(xs[s] + gw / 2, gy + 110, 0.7f, B::kAsh, s ? tr("Nothing they would buy") : tr("Nothing for sale"), 0);
 		if (on)
 			picked = pick;
 		else if (pick >= 0 || g.selected != was)
@@ -220,7 +221,7 @@ void Session::drawWideBarter()
 	{
 		B::plate(mx, gy + 304, mw, 46, 0.62f);
 		B::text(mx + 14, gy + 316, 0.66f, B::kAsh, barterSell ? w.game.gmstLabel("ssell", "Sell") : w.game.gmstLabel("sbuy", "Buy"));
-		B::text(mx + mw - 14, gy + 313, 0.8f, B::kGold, std::to_string(price) + " gold", 1);
+		B::text(mx + mw - 14, gy + 313, 0.8f, B::kGold, std::to_string(price) + tr(" gold"), 1);
 	}
 	const int balance = barterBalance();
 	int goesIn = 0, goesOut = 0;
@@ -229,15 +230,15 @@ void Session::drawWideBarter()
 	B::plate(24, 438, B::kW - 48, 48, 0.70f);
 	uiRect(24, 438, B::kW - 48, 1, B::fade(B::kBronze, 0.8f));
 	if (barterDeal.empty())
-		B::text(B::kW / 2, 451, 0.70f, B::kAsh, "Put together what you buy and sell, then make one offer", 0);
+		B::text(B::kW / 2, 451, 0.70f, B::kAsh, tr("Put together what you buy and sell, then make one offer"), 0);
 	else
 	{
-		B::text(40, 451, 0.70f, B::kBone, "Buying " + std::to_string(goesIn) + ",  selling " + std::to_string(goesOut));
+		B::text(40, 451, 0.70f, B::kBone, trf("Buying %1,  selling %2", { std::to_string(goesIn), std::to_string(goesOut) }));
 		B::text(B::kW - 40, 449, 0.8f, balance < 0 && gold < -balance ? C2D_Color32(240, 110, 90, 255) : B::kGold,
-			(balance < 0 ? "You pay " : "You get ") + std::to_string(abs(balance)) + " gold", 1);
+			(balance < 0 ? tr("You pay ") : tr("You get ")) + std::to_string(abs(balance)) + tr(" gold"), 1);
 	}
-	B::hints({ { B::CROSS, sel < 0 ? "" : dealt ? have > 1 ? "Change" : "Take out" : barterSell ? w.game.gmstLabel("ssell", "Sell") : w.game.gmstLabel("sbuy", "Buy") },
-		{ B::TRIANGLE, barterDeal.empty() ? "" : w.game.gmst("soffer", "Offer") }, { B::SQUARE, barterDeal.empty() ? "" : "Clear" },
+	B::hints({ { B::CROSS, sel < 0 ? "" : dealt ? have > 1 ? tr("Change") : tr("Take out") : barterSell ? w.game.gmstLabel("ssell", "Sell") : w.game.gmstLabel("sbuy", "Buy") },
+		{ B::TRIANGLE, barterDeal.empty() ? "" : w.game.gmst("soffer", "Offer") }, { B::SQUARE, barterDeal.empty() ? "" : tr("Clear") },
 		{ B::CIRCLE, w.game.gmst("sdone", "Done") } });
 	auto setDealt = [&](int n) {
 		haggleOffer = -1;                         // (a new deal: the offer is its balance again, as OpenMW's)
@@ -262,8 +263,8 @@ void Session::drawWideBarter()
 			return;
 		}
 		const int low = dealt > 0 ? 0 : 1;         // (none takes one already in the deal out)
-		const int answer = wideCount((barterSell ? w.game.gmstLabel("ssell", "Sell") : w.game.gmstLabel("sbuy", "Buy")) + " " + (o ? o->name.str() : ""),
-			barterCount ? "Into the deal" : "Take out", barterCount, low, have, std::to_string(price * barterCount) + " gold");
+		const int answer = wideCount(langOwn() ? trf(barterSell ? "Sell %1" : "Buy %1", { o ? o->name.str() : "" }) : (barterSell ? w.game.gmstLabel("ssell", "Sell") : w.game.gmstLabel("sbuy", "Buy")) + " " + (o ? o->name.str() : ""),
+			barterCount ? tr("Into the deal") : tr("Take out"), barterCount, low, have, std::to_string(price * barterCount) + tr(" gold"));
 		barterCountMax = have;
 		if (answer == 1)
 			setDealt(barterCount);
@@ -283,8 +284,8 @@ void Session::drawWideBarter()
 		const int step = std::max(1, (int)(price0 * 0.05f));
 		if (in.down & KEY_UP) offer += step - 10;       // (wideCount's own step for these is ten)
 		if (in.down & KEY_DOWN) offer -= step - 10;
-		const int answer = wideCount(balance < 0 ? "You offer to pay" : "You ask for", w.game.gmst("soffer", "Offer"), offer, 0,
-			std::max(price0 * 2, price0 + 10), offer == price0 ? "Their price" : offer > price0 == balance < 0 ? "More generous than their price" : "They may refuse");
+		const int answer = wideCount(balance < 0 ? tr("You offer to pay") : tr("You ask for"), w.game.gmst("soffer", "Offer"), offer, 0,
+			std::max(price0 * 2, price0 + 10), offer == price0 ? tr("Their price") : offer > price0 == balance < 0 ? tr("More generous than their price") : tr("They may refuse"));
 		haggleOffer = offer == price0 ? -1 : offer;
 		if (answer == 1)
 			barterOffer();
@@ -358,9 +359,9 @@ void Session::drawWideRest()
 	};
 	if (passing)
 	{
-		B::text(cx, ty - 50, 0.9f, B::kGold, std::string(restSleep ? "Resting" : "Waiting") + "  " + std::to_string(restDone) + " / " + std::to_string(restTotal), 0);
+		B::text(cx, ty - 50, 0.9f, B::kGold, std::string(restSleep ? tr("Resting") : tr("Waiting")) + "  " + std::to_string(restDone) + " / " + std::to_string(restTotal), 0);
 		bar(restTotal > 0 ? (float)restDone / restTotal : 1.0f, false);
-		B::hints({ { B::CIRCLE, restSleep ? "Wake up" : "Stop" } });
+		B::hints({ { B::CIRCLE, restSleep ? tr("Wake up") : tr("Stop") } });
 		restPass(in.down & KEY_B);
 		return;
 	}
@@ -380,7 +381,7 @@ void Session::drawWideRest()
 	bar((restHours - 1) / 23.0f, true);
 	B::text(cx, ty + 18, 0.86f, B::kGold, std::to_string(restHours) + " " + w.game.gmst("srestmenu2", "Hours"), 0);
 	if (restSleep && s.levelProgress >= levelUpTotal())
-		B::text(cx, ty + 50, 0.66f, B::kGold, "You will level up when you wake.", 0);
+		B::text(cx, ty + 50, 0.66f, B::kGold, tr("You will level up when you wake."), 0);
 	const std::string go = w.game.gmst(restSleep ? "srest" : "swait", restSleep ? "Rest" : "Wait"), heal = w.game.gmst("suntilhealed", "Until Healed");
 	const float by = y + ph - 62, bw = (pw - 80) / 2;
 	const bool rest = B::choice(x + 30, by, bw, 42, go, "", false) || (in.down & KEY_A);
@@ -405,7 +406,7 @@ void Session::drawWideSaves()
 	const UiInput& in = uiIn();
 	// Whose: every character's, or one's (L and R)
 	const std::vector<std::string> people = saveCharacters(saveList);
-	std::vector<std::string> names = { "All characters" };
+	std::vector<std::string> names = { tr("All characters") };
 	int at = 0;
 	for (auto& p : people)
 	{
@@ -414,7 +415,7 @@ void Session::drawWideSaves()
 			at = (int)names.size() - 1;
 	}
 	uiRect(0, 0, B::kW, B::kH, B::fade(B::kNight, 0.2f));
-	const int to = people.size() > 1 && people.size() < 7 ? B::tabs(names, at) : B::tabs({ "Saves" }, 0);
+	const int to = people.size() > 1 && people.size() < 7 ? B::tabs(names, at) : B::tabs({ tr("Saves") }, 0);
 	if (to >= 0 && to != at)
 	{
 		saveFilter.name = to ? names[to] : "";
@@ -424,7 +425,7 @@ void Session::drawWideSaves()
 	const bool canSave = pendingMenus.empty() && !wantName && !playerDead;     // (not amid character creation; dead: load only)
 	std::vector<B::Row> rows;
 	if (canSave)
-		rows.push_back({ "New save", "" });
+		rows.push_back({ tr("New save"), "" });
 	std::vector<SaveInfo> shown;
 	for (int i : shownAt)
 		shown.push_back(saveList[i]);
@@ -436,15 +437,15 @@ void Session::drawWideSaves()
 	}
 	const int pick = B::rows(list, 120, B::kTop + 4, B::kW - 240, B::kFoot - B::kTop - 12, 50, rows, true);
 	if (rows.empty())
-		B::text(B::kW / 2, 220, 0.8f, B::kAsh, "No saves yet", 0);
+		B::text(B::kW / 2, 220, 0.8f, B::kAsh, tr("No saves yet"), 0);
 	const int sel = list.selected - (canSave ? 1 : 0), save = sel >= 0 && sel < (int)shownAt.size() ? shownAt[sel] : -1;
 	const bool canDelete = save >= 0 && !saveList[save].bundled;
-	B::hints({ { B::CROSS, rows.empty() ? "" : save < 0 ? "Save" : "Load" }, { B::SQUARE, canDelete ? w.game.gmstLabel("sdelete", "Delete") : "" },
+	B::hints({ { B::CROSS, rows.empty() ? "" : save < 0 ? tr("Save") : tr("Load") }, { B::SQUARE, canDelete ? w.game.gmstLabel("sdelete", "Delete") : "" },
 		{ B::CIRCLE, w.game.gmst("sback", "Back") } });
 	if (deletingSave)
 	{
 		uiRestore(kept);
-		const int answer = canDelete ? wideConfirm(w.game.gmstLabel("sdelete", "Delete") + " " + saveList[save].title + "?",
+		const int answer = canDelete ? wideConfirm(langOwn() ? trf("Delete %1?", { saveList[save].title }) : w.game.gmstLabel("sdelete", "Delete") + " " + saveList[save].title + "?",
 			w.game.gmstLabel("syes", "Yes"), w.game.gmstLabel("sno", "No")) : 0;
 		if (answer == 1)
 			deleteSave(save);
@@ -499,7 +500,7 @@ void Session::drawWideAlchemy()
 	const float gy = 78, gh = B::kFoot - gy - 44, cell = 70;
 	const int pick = B::grid(craftGrid, 24, gy, 6 * cell, gh, cell, cells, true);
 	if (cells.empty())
-		B::text(24 + 3 * cell, gy + 120, 0.8f, B::kAsh, "No ingredients", 0);
+		B::text(24 + 3 * cell, gy + 120, 0.8f, B::kAsh, tr("No ingredients"), 0);
 	const Object* chosen = craftGrid.selected >= 0 && craftGrid.selected < (int)ids.size() ? w.game.object(ids[craftGrid.selected]) : nullptr;
 	if (chosen)
 	{
@@ -561,7 +562,7 @@ void Session::drawWideAlchemy()
 	}
 	tip.clear();
 	const bool ready = alchemySlots.size() >= 2;
-	B::hints({ { B::CROSS, chosen && alchemySlots.size() < 4 ? "Add" : "" }, { B::SQUARE, alchemySlots.empty() ? "" : "Take back" },
+	B::hints({ { B::CROSS, chosen && alchemySlots.size() < 4 ? tr("Add") : "" }, { B::SQUARE, alchemySlots.empty() ? "" : tr("Take back") },
 		{ B::TRIANGLE, ready ? w.game.gmst("screate", "Create") : "" }, { B::CIRCLE, w.game.gmst("sclose", "Close") } });
 	if (pick >= 0 && pick < (int)ids.size() && alchemySlots.size() < 4 && std::find(alchemySlots.begin(), alchemySlots.end(), ids[pick]) == alchemySlots.end())
 	{
@@ -613,7 +614,7 @@ void Session::drawWideLevelUp(size_t need)
 		y += uiLineHeight(0.70f);
 	}
 	const float x = 470, lw = B::kW - 24 - x, rh = 46;
-	B::text(x, 80, 0.70f, B::kGold, "Raise " + std::to_string(need) + " attributes:  " + std::to_string(levelPicks.size()) + " chosen");
+	B::text(x, 80, 0.70f, B::kGold, trf("Raise %1 attributes:  %2 chosen", { std::to_string(need), std::to_string(levelPicks.size()) }));
 	for (int i = 0; i < 8; i++)
 	{
 		const bool can = s.attributes[i] < 100, picked = std::find(levelPicks.begin(), levelPicks.end(), i) != levelPicks.end();
@@ -626,7 +627,7 @@ void Session::drawWideLevelUp(size_t need)
 			levelToggle = i, levelCursor = i;
 		B::text(x + lw - 16, ry + (rh - 5 - uiLineHeight(0.8f)) / 2, 0.8f, picked ? B::kGold : can ? B::kBone : B::kAsh, note, 1);
 	}
-	B::hints({ { B::CROSS, "Choose" }, { B::TRIANGLE, levelPicks.size() == need ? w.game.gmst("sok", "OK") : "" } });
+	B::hints({ { B::CROSS, tr("Choose") }, { B::TRIANGLE, levelPicks.size() == need ? w.game.gmst("sok", "OK") : "" } });
 	if (in.down & KEY_DOWN)
 		levelCursor = (levelCursor + 1) % 8;
 	if (in.down & KEY_UP)

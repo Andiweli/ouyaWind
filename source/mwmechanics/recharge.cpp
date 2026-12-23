@@ -1,4 +1,5 @@
 // Recharging enchanted items with soul gems
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include <functional>
 
@@ -49,12 +50,12 @@ bool Session::rechargeItem(int item, int gem)
 	{
 		useSkill(9, 0);
 		playSound(-1, "enchant success");
-		notify("The item has been recharged.");
+		notify(tr("The item has been recharged."));
 	}
 	else
 	{
 		playSound(-1, "enchant fail");
-		notify("The recharge failed.");
+		notify(tr("The recharge failed."));
 	}
 	return ok;
 }

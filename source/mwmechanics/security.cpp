@@ -1,4 +1,5 @@
 // Lockpicks and probes: locks and traps
+#include "components/lang/lang.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -89,7 +90,7 @@ void Session::useTool(InventoryItem& tool)
 	}
 	if (--tool.condition <= 0)
 	{
-		notify(o->name + " is used up.");
+		notify(trf("%1 is used up.", { o->name }));
 		w.removeItem(tool.id, 1);
 	}
 }

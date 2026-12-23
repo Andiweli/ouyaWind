@@ -3,6 +3,9 @@
 ## 1.0.1
 
 - New picture for the OUYA's game menu
+- The menus, options and messages now follow the OUYA's system language: all German on a German OUYA, all English on an
+  English one, whatever language the game data is in. In other languages Morrowind's own words are used where the data has them
+- German game data: effects now name their attribute or skill ("Stärke festigen" instead of "Attribut festigen")
 
 ## 1.0
 

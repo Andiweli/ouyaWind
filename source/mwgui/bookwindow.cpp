@@ -1,4 +1,5 @@
 // Books and scrolls: pages, pictures, take
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include "mwgui/brand.hpp"
 #include "platform/pad.hpp"
@@ -97,7 +98,7 @@ void Session::drawBook()
 				uiTextCentered(px + 125 * k, top + 360 * k, 0.6f, ink, std::to_string(p + 1));
 			}
 			if (pages > 2)
-				place = "L and R turn the pages";
+				place = tr("L and R turn the pages");
 			const int turn = prev && ((in.down & (KEY_L | KEY_LEFT)) || uiHit(left, top, aw * k / 3, ah * k)) ? -1
 				: next && ((in.down & (KEY_R | KEY_RIGHT)) || uiHit(left + aw * k * 2 / 3, top, aw * k / 3, ah * k)) ? 1 : 0;
 			if (turn)

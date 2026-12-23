@@ -23,6 +23,7 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 
 import java.io.UnsupportedEncodingException;
+import java.util.Locale;
 
 /**
  * The game's window. The game itself is native (source/), on a thread of its own; this hands it the surface to draw on and
@@ -36,7 +37,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         System.loadLibrary("ouyawind");
     }
 
-    private static native void nativeStart(String storage);
+    private static native void nativeStart(String storage, String language);
     private static native void nativeSurface(Surface surface);
     private static native void nativePause(boolean paused);
     private static native void nativeVsync();
@@ -52,7 +53,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         SurfaceView view = new SurfaceView(this);
         view.getHolder().addCallback(this);
         setContentView(view);
-        nativeStart(Environment.getExternalStorageDirectory().getPath());
+        nativeStart(Environment.getExternalStorageDirectory().getPath(), Locale.getDefault().getLanguage());
     }
 
     @Override

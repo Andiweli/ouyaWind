@@ -1,3 +1,4 @@
+#include "components/lang/lang.hpp"
 #include <algorithm>
 // Spellmaking at a spellmaker: effects the player's spells have, put together into a new spell
 // (Morrowind's cost as OpenMW has it). The effect editor is shared with enchanting.
@@ -146,7 +147,7 @@ bool Session::effectEditor(std::vector<SpellEffect>& fx, int& sel, int ranges, f
 		playSound(-1, "Menu Click");
 		return false;
 	}
-	if (uiButton(232, cy, 84, 18, "Remove"))
+	if (uiButton(232, cy, 84, 18, tr("Remove")))
 	{
 		fx.erase(fx.begin() + sel);
 		sel = fx.empty() ? -1 : 0;
@@ -245,7 +246,7 @@ int Session::makeButtons(const std::string& buy)
 void Session::drawSpellmaking()
 {
 	int gold = w.itemCount("gold_001");
-	header(w.game.gmst("sspellmakingmenutitle", "Spellmaking"), "Gold " + std::to_string(gold));
+	header(w.game.gmst("sspellmakingmenutitle", "Spellmaking"), tr("Gold ") + std::to_string(gold));
 	std::vector<SpellEffect> known = knownEffects();
 	if (wideScreen())
 	{
@@ -282,7 +283,7 @@ void Session::drawSpellmaking()
 	made.cost = (int)roundf(cost);
 	made.effects = makeEffects;
 	uiText(6, 191, 0.38f, col::textDim, "Cost " + std::to_string((int)roundf(cost)));
-	uiTextRight(132, 191, 0.38f, col::textDim, "Chance " + std::to_string(makeEffects.empty() ? 0 : std::max(0, castChance(made))) + "%");
+	uiTextRight(132, 191, 0.38f, col::textDim, tr("Chance ") + std::to_string(makeEffects.empty() ? 0 : std::max(0, castChance(made))) + "%");
 	int b = makeButtons("Buy (" + std::to_string(price) + ")");
 	if (b == 0)
 	{
@@ -352,7 +353,7 @@ bool Session::spellmakeConfirm()
 	if (barterRef >= 0)
 		w.refs[barterRef].gold += price;
 	playSound(-1, "Item Gold Down");
-	notify("You made the spell " + sp.name + ".");
+	notify(trf("You made the spell %1.", { sp.name }));
 	logf("spellmaking: %s (%s, %zu effects, cost %d, price %d)", sp.id.c_str(), sp.name.c_str(),
 		sp.effects.size(), sp.cost, price);
 	makeEffects.clear();
@@ -392,13 +393,13 @@ void Session::wideEffects(const std::vector<SpellEffect>& known, size_t most, in
 		auto me = w.game.magicEffects.find(effect);
 		return me != w.game.magicEffects.end() ? me->second.iconIx : -1;
 	};
-	B::text(x, top, 0.66f, makePane == 0 ? B::kGold : B::kAsh, "Effects you know");
+	B::text(x, top, 0.66f, makePane == 0 ? B::kGold : B::kAsh, tr("Effects you know"));
 	std::vector<B::Row> rows;
 	for (auto& e : known)
 		rows.push_back({ effectLabel(e.effect, e.skill, e.attribute), "", icon(e.effect) });
 	const int add = B::rows(list2, x, top + 26, lw, B::kFoot - top - 26, 36, rows, enabled && makePane == 0, above);
 	if (rows.empty())
-		B::text(x + lw / 2, top + 90, 0.70f, B::kAsh, "None that can be used here", 0);
+		B::text(x + lw / 2, top + 90, 0.70f, B::kAsh, tr("None that can be used here"), 0);
 	if (add >= 0 && fx.size() < most)
 	{
 		fx.push_back(newEffect(known[add], ranges));
@@ -408,22 +409,22 @@ void Session::wideEffects(const std::vector<SpellEffect>& known, size_t most, in
 		uiBlock();
 	}
 	// ---- those put together
-	B::text(rx, top, 0.66f, makePane ? B::kGold : B::kAsh, "Put together  " + std::to_string(fx.size()) + " / " + std::to_string(most));
+	B::text(rx, top, 0.66f, makePane ? B::kGold : B::kAsh, tr("Put together  ") + std::to_string(fx.size()) + " / " + std::to_string(most));
 	std::vector<B::Row> made;
 	for (auto& e : fx)
 	{
 		const int flags = effectFlags(e.effect);
 		std::string n;
 		if (!(flags & MEF_NO_MAGNITUDE))
-			n += std::to_string(e.min) + (e.max != e.min ? " to " + std::to_string(e.max) : "") + " pts  ";
+			n += std::to_string(e.min) + (e.max != e.min ? tr(" to ") + std::to_string(e.max) : "") + tr(" pts  ");
 		if (!(flags & MEF_NO_DURATION) && !constant)
 			n += std::to_string(e.duration) + " s  ";
-		made.push_back({ effectLabel(e.effect, e.skill, e.attribute), n + kRangeNames[e.range], icon(e.effect) });
+		made.push_back({ effectLabel(e.effect, e.skill, e.attribute), n + tr(kRangeNames[e.range]), icon(e.effect) });
 	}
 	const float eh = most * rh;
 	makeList.selected = std::max(0, sel);
 	if (made.empty())
-		B::text(rx + rw / 2, top + 60, 0.70f, B::kAsh, "Choose an effect at the left", 0);
+		B::text(rx + rw / 2, top + 60, 0.70f, B::kAsh, tr("Choose an effect at the left"), 0);
 	else
 	{
 		const bool atEnd = enabled && makePane == 1 && (in.down & KEY_DOWN) && makeList.selected == (int)made.size() - 1;
@@ -446,15 +447,15 @@ void Session::wideEffects(const std::vector<SpellEffect>& known, size_t most, in
 		struct Line { int what; std::string name, value; };
 		std::vector<Line> lines;
 		if (flags & 0x3)
-			lines.push_back({ WHICH, flags & 0x1 ? "Skill" : "Attribute", flags & 0x1 ? skillName(w, std::max(0, e.skill)) : attrName(w, std::max(0, e.attribute)) });
+			lines.push_back({ WHICH, flags & 0x1 ? tr("Skill") : tr("Attribute"), flags & 0x1 ? skillName(w, std::max(0, e.skill)) : attrName(w, std::max(0, e.attribute)) });
 		lines.push_back({ RANGE, w.game.gmstLabel("srange", "Range"), w.game.gmstLabel(kRangeKeys[e.range], kRangeNames[e.range]) });
 		if (!(flags & MEF_NO_MAGNITUDE))
 		{
-			lines.push_back({ MIN, "At least", std::to_string(e.min) });
-			lines.push_back({ MAX, "At most", std::to_string(e.max) });
+			lines.push_back({ MIN, tr("At least"), std::to_string(e.min) });
+			lines.push_back({ MAX, tr("At most"), std::to_string(e.max) });
 		}
 		if (!(flags & MEF_NO_DURATION) && !constant)
-			lines.push_back({ DURATION, "Seconds", std::to_string(e.duration) });
+			lines.push_back({ DURATION, tr("Seconds"), std::to_string(e.duration) });
 		const float ly = top + 26 + eh + 8;
 		uiRect(rx, ly - 4, rw, 1, B::fade(B::kBronze, 0.7f));
 		const bool here = enabled && makePane == 2;
@@ -566,13 +567,13 @@ void Session::drawWideSpellmaking(const std::vector<SpellEffect>& known)
 	made.cost = (int)roundf(cost);
 	made.effects = makeEffects;
 	B::heading(makeName.empty() ? w.game.gmst("sspellmakingmenutitle", "Spellmaking") : makeName,
-		(makeEffects.empty() ? "" : "Magicka " + std::to_string((int)roundf(cost)) + "    Chance " + std::to_string(std::max(0, castChance(made))) + "%    Price "
-			+ std::to_string(price) + "    ") + "Gold " + std::to_string(gold));
+		(makeEffects.empty() ? "" : trf("Magicka %1    Chance %2%    Price %3    ", { std::to_string((int)roundf(cost)), std::to_string(std::max(0, castChance(made))),
+			std::to_string(price) })) + tr("Gold ") + std::to_string(gold));
 	const int was = makePane;
 	wideEffects(known, 8, 7, 72, false, true, nullptr);
-	B::hints({ { B::CROSS, asking || makePane == 0 ? "Add" : makePane == 1 ? "Change" : "" }, { B::SQUARE, makePane ? "Remove" : "" },
+	B::hints({ { B::CROSS, asking || makePane == 0 ? tr("Add") : makePane == 1 ? tr("Change") : "" }, { B::SQUARE, makePane ? tr("Remove") : "" },
 		{ B::TRIANGLE, makeEffects.empty() ? "" : w.game.gmst("sbuy", "Buy") }, { B::CIRCLE, makePane == 2 ? w.game.gmst("sback", "Back") : w.game.gmst("sclose", "Close") } },
-		makePane == 2 ? "Hold R: ten at a time" : NAME_SELECT ": name it");
+		makePane == 2 ? tr("Hold R: ten at a time") : tr(NAME_SELECT ": name it"));
 	if (asking)
 		return;
 	if (first.down & KEY_SELECT)

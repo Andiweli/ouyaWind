@@ -1,4 +1,5 @@
 // See setupscreen.hpp
+#include "components/lang/lang.hpp"
 #include "mwgui/setupscreen.hpp"
 
 #include <cstdio>
@@ -87,32 +88,32 @@ Problem find(const std::string& dataDir, const std::string& dataFilesDir)
 {
 	Problem p;
 	const bool files = there(dataFilesDir), archive = there(dataFilesDir + "/Morrowind.bsa"), converted = there(dataDir + "/game.json");
-	const std::vector<Line> convert = { { "Run Vita-Wind Converter on your computer, then copy the vitawind folder it makes into:" }, { "ux0:data", true } };
+	const std::vector<Line> convert = { { tr("Run Vita-Wind Converter on your computer, then copy the vitawind folder it makes into:") }, { "ux0:data", true } };
 	// ---- Morrowind's own files
 	if (!files)
 	{
 		// (the converter's folder holds both: Morrowind's own in Data Files, what it made in data)
-		p.title = converted ? "The Data Files folder is missing" : "Morrowind isn't here yet";
+		p.title = converted ? tr("The Data Files folder is missing") : tr("Morrowind isn't here yet");
 		if (converted)
-			p.lines = { { "It is in the vitawind folder the converter made, beside the one called data. Copy it to:" }, { kFilesAt, true } };
+			p.lines = { { tr("It is in the vitawind folder the converter made, beside the one called data. Copy it to:") }, { kFilesAt, true } };
 		else
 		{
-			p.lines = { { "Vita-Wind plays your own copy of Morrowind." } };
+			p.lines = { { tr("Vita-Wind plays your own copy of Morrowind.") } };
 			p.lines.insert(p.lines.end(), convert.begin(), convert.end());
 		}
 		return p;
 	}
 	if (!archive && there(dataFilesDir + "/Data Files/Morrowind.bsa"))
 	{
-		p.title = "Data Files is one folder too deep";
-		p.lines = { { "Morrowind's files are in:" }, { dataFilesDir + "/Data Files", true }, { "Move everything in there up one folder, to:" }, { dataFilesDir, true } };
+		p.title = tr("Data Files is one folder too deep");
+		p.lines = { { tr("Morrowind's files are in:") }, { dataFilesDir + "/Data Files", true }, { tr("Move everything in there up one folder, to:") }, { dataFilesDir, true } };
 		return p;
 	}
 	if (!archive)
 	{
-		p.title = "Morrowind.bsa is missing";
-		p.lines = { { "This folder is there, but Morrowind's main archive isn't in it:" }, { dataFilesDir, true },
-			{ "Copy the Data Files folder again, from the vitawind folder the converter made." } };
+		p.title = tr("Morrowind.bsa is missing");
+		p.lines = { { tr("This folder is there, but Morrowind's main archive isn't in it:") }, { dataFilesDir, true },
+			{ tr("Copy the Data Files folder again, from the vitawind folder the converter made.") } };
 		return p;
 	}
 	// ---- what the converter makes
@@ -121,12 +122,12 @@ Problem find(const std::string& dataDir, const std::string& dataFilesDir)
 		for (const char* wrong : { "ux0:data/vitawind/data/data", "ux0:data/vitawind/data/vitawind/data", "ux0:data/vitawind/vitawind/data", "ux0:data/vitawind", "ux0:data/data" })
 			if (there(std::string(wrong) + "/game.json"))
 			{
-				p.title = "The converted files are in the wrong folder";
-				p.lines = { { "They were found in:" }, { wrong, true }, { "Move them to:" }, { kDataAt, true } };
+				p.title = tr("The converted files are in the wrong folder");
+				p.lines = { { tr("They were found in:") }, { wrong, true }, { tr("Move them to:") }, { kDataAt, true } };
 				return p;
 			}
-		p.title = "Morrowind isn't converted yet";
-		p.lines = { { "Morrowind's own files are here, but not what the converter makes of them." } };
+		p.title = tr("Morrowind isn't converted yet");
+		p.lines = { { tr("Morrowind's own files are here, but not what the converter makes of them.") } };
 		p.lines.insert(p.lines.end(), convert.begin(), convert.end());
 		return p;
 	}
@@ -135,8 +136,8 @@ Problem find(const std::string& dataDir, const std::string& dataFilesDir)
 	{
 		// (made before the converter wrote one, or its copy never finished)
 		logf("setup: no converted.txt in %s: whether the copy is whole isn't known", dataDir.c_str());
-		p.title = "The converted files may be incomplete";
-		p.lines = { { "converted.txt is missing from the folder below, so the copy may have been cut short. If the game stops or things are missing, copy the whole folder again." },
+		p.title = tr("The converted files may be incomplete");
+		p.lines = { { tr("converted.txt is missing from the folder below, so the copy may have been cut short. If the game stops or things are missing, copy the whole folder again.") },
 			{ dataDir, true } };
 		p.canPlay = true;
 		return p;
@@ -144,11 +145,11 @@ Problem find(const std::string& dataDir, const std::string& dataFilesDir)
 	if (m.format != kDataFormat)
 	{
 		const bool older = m.format < kDataFormat;
-		p.title = older ? "The converted files are from an older version" : "The converted files are for a newer version";
+		p.title = older ? tr("The converted files are from an older version") : tr("The converted files are for a newer version");
 		if (older)
-			p.lines = { { "This version of Vita-Wind needs Morrowind converted again. Your saves are kept." }, convert[0], convert[1] };
+			p.lines = { { tr("This version of Vita-Wind needs Morrowind converted again. Your saves are kept.") }, convert[0], convert[1] };
 		else
-			p.lines = { { "Install the newest Vita-Wind, or convert Morrowind with the converter that came with this one." } };
+			p.lines = { { tr("Install the newest Vita-Wind, or convert Morrowind with the converter that came with this one.") } };
 		return p;
 	}
 	// All of it there: every folder counted once, the first time this data is seen
@@ -172,9 +173,9 @@ Problem find(const std::string& dataDir, const std::string& dataFilesDir)
 		logf("setup: %d converted files counted in %llu ms, %d missing%s%s", want, sysTimeMs() - began, missing, missing ? ", the first in " : "", first.c_str());
 		if (missing)
 		{
-			p.title = "Some converted files are missing";
-			p.lines = { { std::to_string(missing) + " of " + std::to_string(want) + " files aren't here, the first of them in:" }, { first, true },
-				{ "The copy was probably cut short. Copy the converter's folder again; files that are already there can be skipped." } };
+			p.title = tr("Some converted files are missing");
+			p.lines = { { trf("%1 of %2 files aren't here, the first of them in:", { std::to_string(missing), std::to_string(want) }) }, { first, true },
+				{ tr("The copy was probably cut short. Copy the converter's folder again; files that are already there can be skipped.") } };
 			return p;
 		}
 		if (FILE* f = fopen(kCheckedAt, "w"))
@@ -186,8 +187,8 @@ Problem find(const std::string& dataDir, const std::string& dataFilesDir)
 	for (const char* addon : { "Tribunal", "Bloodmoon" })
 		if (strstr(m.addons.c_str(), addon) && !there(dataFilesDir + "/" + addon + ".bsa"))
 		{
-			p.title = std::string(addon) + ".bsa is missing";
-			p.lines = { { std::string("Morrowind was converted with ") + addon + ", but its archive isn't in the folder below. You can play, but many of its things will have no pictures." },
+			p.title = trf("%1 is missing", { std::string(addon) + ".bsa" });
+			p.lines = { { trf("Morrowind was converted with %1, but its archive isn't in the folder below. You can play, but many of its things will have no pictures.", { addon }) },
 				{ dataFilesDir, true } };
 			p.canPlay = true;
 			return p;
@@ -230,7 +231,7 @@ void draw(const Problem& p)
 			uiRect(x, y, 4, 40, kGold);
 			#ifdef __ANDROID__
 			// (where that is here: platform/android/files.cpp)
-			Brand::text(x + 18, y + 8, 0.66f, kBone, l.text == "ux0:data" ? "USB drive or internal storage, renamed to ouyaWind" : androidPath(l.text.c_str()));
+			Brand::text(x + 18, y + 8, 0.66f, kBone, l.text == "ux0:data" ? tr("USB drive or internal storage, renamed to ouyaWind") : androidPath(l.text.c_str()));
 #else
 			Brand::text(x + 18, y + 8, 0.66f, kBone, l.text);
 #endif
@@ -245,9 +246,9 @@ void draw(const Problem& p)
 		y += 8.0f;
 	}
 	if (p.canPlay)
-		hints({ { CROSS, "Play anyway" }, { CIRCLE, "Close" } });
+		hints({ { CROSS, tr("Play anyway") }, { CIRCLE, tr("Close") } });
 	else
-		hints({ { CROSS, std::string("Close ") + kName } });
+		hints({ { CROSS, trf("Close %1", { kName }) } });
 }
 }
 

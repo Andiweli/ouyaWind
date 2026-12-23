@@ -1,4 +1,5 @@
 // The game menu (save, load, options, quit), death and the end
+#include "components/lang/lang.hpp"
 #include <cmath>
 #include "platform/pad.hpp"
 #include <cstdio>
@@ -31,13 +32,13 @@ void Session::toggleGameMenu()
 
 void Session::drawGameMenu()
 {
-	header("Menu", w.game.cellLabel(w.cellName()));
+	header(tr("Menu"), w.game.cellLabel(w.cellName()));
 	// Save and quit: "Saving..." on screen first, then the save (a long campaign's takes seconds: it looked frozen),
 	// then "Closing..." for the quit itself: a screen that stays says which of the two it is stuck in. A save that
 	// failed doesn't quit (its notice shows, the menu stays)
 	if (quitSaving < 0)
 	{
-		uiTextCentered(160, 110, 0.6f, col::text, "Game saved. Closing...");
+		uiTextCentered(160, 110, 0.6f, col::text, tr("Game saved. Closing..."));
 		wantQuit = true;
 		return;
 	}
@@ -50,8 +51,8 @@ void Session::drawGameMenu()
 	}
 	const UiInput& in = uiIn();
 	bool rest = restEnabled();
-	std::vector<std::string> labels = { "Return to game", "Save / Load", w.game.gmst("srestmenuxbox", "Rest / Wait"),
-		w.game.gmst("soptions", "Options"), "Save and quit" };
+	std::vector<std::string> labels = { tr("Return to game"), "Save / Load", w.game.gmst("srestmenuxbox", "Rest / Wait"),
+		w.game.gmst("soptions", "Options"), tr("Save and quit") };
 	bool enabled[5] = { true, !wantName, rest, true, pendingMenus.empty() };
 	int n = labels.size();
 	if (in.down & KEY_DOWN) focus = (focus + 1) % n;
@@ -88,28 +89,28 @@ void Session::drawDeath()
 	// Morrowind and OpenMW: death leads to loading a game, never a getting up again where one fell
 	const bool wide = wideScreen();
 	bool haveSave = !deathSave.empty();
-	const std::string words = haveSave ? "Load your last save, or choose another."
-		: deathAnySave ? "Choose a save to load." : "There is no save yet. Start over.";
+	const std::string words = haveSave ? tr("Load your last save, or choose another.")
+		: deathAnySave ? tr("Choose a save to load.") : tr("There is no save yet. Start over.");
 	if (!wide)
 	{
-		header("You have died");
+		header(tr("You have died"));
 		uiPanel(4, 24, 312, 150);
 		uiTextBox(scroll, 10, 30, 300, 140, words, 0.5f, false);
 	}
 	std::vector<std::string> labels;
 	if (haveSave)
-		labels.push_back("Load last save");
+		labels.push_back(tr("Load last save"));
 	if (deathAnySave)
-		labels.push_back("Choose a save");
+		labels.push_back(tr("Choose a save"));
 	else
-		labels.push_back("Start over");
-	int b = wide ? wideChoices("You have died", words, labels) : buttonRow(labels, focus);
-	if (b >= 0 && labels[b] == "Load last save")
+		labels.push_back(tr("Start over"));
+	int b = wide ? wideChoices(tr("You have died"), words, labels) : buttonRow(labels, focus);
+	if (b >= 0 && labels[b] == tr("Load last save"))
 	{
 		reloadPath = deathSave;
 		wantReload = true;
 	}
-	else if (b >= 0 && labels[b] == "Choose a save")
+	else if (b >= 0 && labels[b] == tr("Choose a save"))
 	{
 		saveList = savesList(dataDir);
 		list.selected = saveList.empty() ? -1 : 0;
@@ -126,17 +127,17 @@ void Session::drawEnd()
 {
 	if (wideScreen())
 	{
-		if (wideChoices("Released", "You step out of the Census and Excise Office, a free " + std::string(w.stats.female ? "woman" : "man")
-			+ " in Vvardenfell.", { "Keep exploring" }) == 0)
+		if (wideChoices(tr("Released"), w.stats.female ? tr("You step out of the Census and Excise Office, a free woman in Vvardenfell.")
+			: tr("You step out of the Census and Excise Office, a free man in Vvardenfell."), { tr("Keep exploring") }) == 0)
 			closeScreen();
 		return;
 	}
-	header("Released");
+	header(tr("Released"));
 	std::string text = "You step out of the Census and Excise Office, a free " +
 		std::string(w.stats.female ? "woman" : "man") + " in Vvardenfell.\n\n" +
 		statsText(*this, false);
 	uiPanel(4, 24, 312, 178);
 	uiTextBox(scroll, 6, 26, 308, 174, text, 0.45f, true);
-	if (buttonRow({ "Keep exploring" }, focus) == 0)
+	if (buttonRow({ tr("Keep exploring") }, focus) == 0)
 		closeScreen();
 }
