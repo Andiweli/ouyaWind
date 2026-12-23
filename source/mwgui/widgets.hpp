@@ -75,6 +75,7 @@ void uiArtFree();
 void uiArtIdle();
 void uiIconsRelease();
 void uiTextCentered(float cx, float y, float scale, u32 color, const std::string& s);
+void uiLetterCentered(float cx, float cy, float scale, u32 color, char letter);      // its picture, not its line, in the middle
 void uiTextRight(float rx, float y, float scale, u32 color, const std::string& s);
 
 // Shapes

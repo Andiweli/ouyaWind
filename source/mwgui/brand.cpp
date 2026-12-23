@@ -76,7 +76,7 @@ void button(Button b, float cx, float cy, float r)
 	uiDisc(cx, cy, r, C2D_Color32(20, 22, 28, 235));
 	uiRing(cx, cy, r - 1.5f, r, kOuya[b]);
 	const float scale = r / 11.0f * 0.56f;
-	uiTextCentered(cx, cy - uiLineHeight(scale) / 2, scale, kOuya[b], kLetter[b]);
+	uiLetterCentered(cx, cy, scale, kOuya[b], kLetter[b][0]);
 	return;
 #endif
 	static const u32 kColor[4] = { C2D_Color32(124, 178, 232, 255), C2D_Color32(240, 110, 102, 255), C2D_Color32(226, 140, 200, 255),

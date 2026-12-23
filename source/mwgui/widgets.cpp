@@ -638,6 +638,24 @@ void uiTextCentered(float cx, float y, float scale, u32 color, const std::string
 	uiText(cx - uiTextWidth(s, scale) / 2.0f, y, scale, color, s);
 }
 
+void uiLetterCentered(float cx, float cy, float scale, u32 color, char letter)
+{
+	const UiGlyph* g = s_fontOn ? glyphOf((u8)letter) : nullptr;
+	if (!g)
+	{
+		uiTextCentered(cx, cy - uiLineHeight(scale) / 2, scale, color, std::string(1, letter));
+		return;
+	}
+	const float k = fontScale(scale);
+	Tex3DS_SubTexture sub = { g->w, g->h, (float)g->x / s_def.fontW, 1.0f - (float)g->y / s_def.fontH,
+		(float)(g->x + g->w) / s_def.fontW, 1.0f - (float)(g->y + g->h) / s_def.fontH };
+	C2D_Image img = { &s_fontTex, &sub };
+	C2D_ImageTint tint;
+	C2D_PlainImageTint(&tint, color, 1.0f);
+	g_uiDraws++;
+	C2D_DrawImageAt(img, cx - g->w * k / 2, cy - g->h * k / 2, 0.5f, &tint, k, k);
+}
+
 void uiTextRight(float rx, float y, float scale, u32 color, const std::string& s)
 {
 	uiText(rx - uiTextWidth(s, scale), y, scale, color, s);
