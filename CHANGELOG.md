@@ -3,6 +3,9 @@
 ## 1.0.2
 
 - The app is now listed as "Morrowind" on the OUYA
+- New picture for the OUYA's game menu
+- Saves and options can now be on the USB drive, in the `ouyaWind` folder beside the game data. New games are saved there;
+  saves on the internal storage are still used where they are, until you move them
 
 ## 1.0.1
 

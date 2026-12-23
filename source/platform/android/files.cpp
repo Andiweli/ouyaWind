@@ -1,7 +1,8 @@
-// The console's paths on Android. What is only read (data, Data Files) may lie on a USB drive; what is written (saves,
-// settings, the log, the caches) goes to the internal storage, so a drive taken out never takes a save with it:
+// The console's paths on Android:
 //   ux0:data/vitawind/data, .../Data Files   the first ouyaWind folder with data/game.json in it: USB drives, then internal
-//   ux0:data/vitawind/...                    <internal storage>/ouyaWind
+//   ux0:data/vitawind/...                    what is written (saves, settings, the log, the caches): that same folder, so all
+//                                            of the game is in one place; or <internal storage>/ouyaWind while its saves are
+//                                            the newer ones (they were always there up to 1.0.1), or the drive can't be written
 #include "platform/android/android_compat.h"
 // (forced into every file with its redirections on: off again here, where the C library itself is meant)
 #undef fopen
@@ -24,10 +25,37 @@ static bool there(const std::string& p)
 	return ::stat(p.c_str(), &st) == 0;
 }
 
+// When the newest save in a folder was written; 0: there is none
+static time_t newestSave(const std::string& home)
+{
+	struct stat st;
+	time_t newest = ::stat((home + "/save.json").c_str(), &st) == 0 ? st.st_mtime : 0;
+	const std::string saves = home + "/saves";
+	if (DIR* d = ::opendir(saves.c_str()))
+	{
+		while (dirent* e = ::readdir(d))
+			if (strlen(e->d_name) > 5 && !strcmp(e->d_name + strlen(e->d_name) - 5, ".json") && ::stat((saves + "/" + e->d_name).c_str(), &st) == 0 && S_ISREG(st.st_mode))
+				newest = std::max(newest, st.st_mtime);
+		::closedir(d);
+	}
+	return newest;
+}
+
+static bool canWrite(const std::string& home)
+{
+	const std::string probe = home + "/write.tmp";
+	FILE* f = ::fopen(probe.c_str(), "w");
+	if (!f)
+		return false;
+	const bool ok = fputc('1', f) != EOF;
+	const bool closed = fclose(f) == 0;
+	::remove(probe.c_str());
+	return ok && closed;
+}
+
 void filesInit(const char* storage)
 {
 	s_home = std::string(storage && *storage ? storage : "/sdcard") + "/ouyaWind";
-	::mkdir(s_home.c_str(), 0777);
 	s_data = s_home;
 	std::vector<std::string> found;
 	for (const char* top : { "/mnt", "/storage" })
@@ -49,6 +77,13 @@ void filesInit(const char* storage)
 			s_data = f;
 			break;
 		}
+	if (s_data != s_home)
+	{
+		const time_t internal = newestSave(s_home), drive = newestSave(s_data);
+		if ((!internal || drive > internal) && canWrite(s_data))
+			s_home = s_data;
+	}
+	::mkdir(s_home.c_str(), 0777);
 	__android_log_print(ANDROID_LOG_INFO, "ouyaWind", "files: saves in %s, game data in %s", s_home.c_str(), s_data.c_str());
 }
 

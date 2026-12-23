@@ -68,12 +68,13 @@ New versions install over the old one. Your saves and options are kept.
 | On the USB drive, `ouyaWind` | |
 |---|---|
 | `data`, `Data Files` | The game data, see above |
-
-| On the OUYA's internal storage, `ouyaWind` | |
-|---|---|
 | `save.json` and `saves` | Your saves |
 | `settings.txt` | Your options |
 | `log.txt` | What happened last time you played: handy if something goes wrong |
+
+Up to version 1.0.1 the saves and options were in an `ouyaWind` folder on the OUYA's internal storage. Saves there are still
+used. To have them on the USB drive, move `save.json`, `save.json.meta`, `settings.txt` and `saves` into the drive's
+`ouyaWind` folder. If there are saves in both places, the game uses the place with the newest one.
 
 ## Controls
 
@@ -123,7 +124,7 @@ That APK lands in `android/app/build/outputs/apk/release`. The OUYA's part of th
 in `source/platform/android`, the app around it in `android`. How the engine and the converter work inside is told in
 Vita-Wind's own [VITA.md](VITA.md).
 
-For testing, `ouya.txt` in the `ouyaWind` folder on the internal storage takes `resolution=960x544`, `vsync=1`, `gpumem=128`,
+For testing, `ouya.txt` in the `ouyaWind` folder the saves are in takes `resolution=960x544`, `vsync=1`, `gpumem=128`,
 `vbo=1`, `framecap=30` and `language=en`, one a line.
 
 What changed from version to version: [CHANGELOG.md](CHANGELOG.md).
