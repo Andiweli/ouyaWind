@@ -1,5 +1,9 @@
 # ouyaWind changelog
 
+## 1.0.1
+
+- New picture for the OUYA's game menu
+
 ## 1.0
 
 - First release

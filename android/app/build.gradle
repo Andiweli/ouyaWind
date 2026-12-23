@@ -11,8 +11,8 @@ android {
         minSdkVersion 16
         // 22: storage access without the runtime permission dialog of newer versions
         targetSdkVersion 22
-        versionCode 3
-        versionName '1.0'
+        versionCode 4
+        versionName '1.0.1'
         ndk {
             abiFilters 'armeabi-v7a'
         }
