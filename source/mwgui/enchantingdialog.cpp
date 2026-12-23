@@ -269,7 +269,7 @@ void Session::drawWideEnchanting(const std::vector<int>& items, const std::vecto
 	const std::string caption[3] = { "Item", w.game.gmstLabel("ssoulgem", "Soul"), "Cast" };
 	const std::string name[3] = { item ? item->name.str() : "Nothing to enchant", enchantGem >= 0 ? soulName(w.inventory[enchantGem]) + ", " + std::to_string(soul) : "No filled soul gem",
 		enchantType >= 0 ? w.game.gmstLabel(kCastKeys[enchantType], kCastNames[enchantType]) : "-" };
-	const std::string help[3] = { items.size() > 1 ? "Cross chooses another" : "", gems.size() > 1 ? "Cross chooses another" : "", enchantType >= 0 ? kCastHelp[enchantType] : "" };
+	const std::string help[3] = { items.size() > 1 ? NAME_CROSS " chooses another" : "", gems.size() > 1 ? NAME_CROSS " chooses another" : "", enchantType >= 0 ? kCastHelp[enchantType] : "" };
 	const int icons[3] = { item ? item->iconIx : -1, gem ? gem->iconIx : -1, -1 };
 	const bool onSlots = makePane == 3 && !asking && !choosing;
 	if (onSlots)
@@ -329,7 +329,7 @@ void Session::drawWideEnchanting(const std::vector<int>& items, const std::vecto
 	const std::string make = enchanterRef >= 0 ? w.game.gmst("sbuy", "Buy") : "Enchant";
 	B::hints({ { B::CROSS, makePane == 3 ? "Choose" : makePane == 0 ? "Add" : makePane == 1 ? "Change" : "" }, { B::SQUARE, makePane == 1 || makePane == 2 ? "Remove" : "" },
 		{ B::TRIANGLE, makeEffects.empty() ? "" : make }, { B::CIRCLE, makePane == 2 ? w.game.gmst("sback", "Back") : w.game.gmst("sclose", "Close") } },
-		makePane == 2 ? "Hold R: ten at a time" : "Select: name it");
+		makePane == 2 ? "Hold R: ten at a time" : NAME_SELECT ": name it");
 	if (choosing)
 	{
 		// ---- the candidates, as the inventory shows them

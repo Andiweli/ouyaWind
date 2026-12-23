@@ -5,7 +5,7 @@
 //   TITLE: the title and loading screens: the top screen's picture whole, the panel large, low in the middle
 //   PLAY: the HUD made for the display (Session::drawPlayHud), on the canvas; touches in its pixels
 //   MENU: the top screen's texts (an item's details, a page) on the left, the panel (the menu) on the right
-#ifdef __vita__
+#if defined(__vita__) || defined(__ANDROID__)
 static const bool kOneScreen = true;         // nothing is kept on the bottom screen between frames: it is drawn each frame
 #else
 // (the PC test build has the two screens its scripted taps are written for; VITAWIND_ONE_SCREEN=1 gives it the Vita's one,

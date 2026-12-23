@@ -1,0 +1,45 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'com.ast.ouyawind'
+    compileSdkVersion 36
+    // NDK r23c is the last one that supports Android 4.1 / API 16 (the OUYA).
+    ndkVersion '23.2.8568313'
+
+    defaultConfig {
+        applicationId 'com.ast.ouyawind'
+        minSdkVersion 16
+        // 22: storage access without the runtime permission dialog of newer versions
+        targetSdkVersion 22
+        versionCode 1
+        versionName '0.1'
+        ndk {
+            abiFilters 'armeabi-v7a'
+        }
+        externalNativeBuild {
+            cmake {
+                // Always optimised: an -O0 build is unplayably slow on the Tegra 3.
+                arguments '-DANDROID_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release', '-DANDROID_ARM_NEON=TRUE'
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // Signed with the debug key for now, so a test build installs over the last one
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+            // (so adb run-as can look into it while the port is young)
+            debuggable true
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

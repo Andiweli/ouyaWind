@@ -3,6 +3,7 @@
 // Vita-Wind's own look: its name, its colours and the pieces its screens are made of. What is drawn with these goes on the
 // canvas: the Vita's whole display, 960 x 544 (legacy/citro2d.h C2D_Canvas). The font, the icons and the title's picture
 // are Morrowind's, from the player's game
+#include "platform/pad.hpp"
 #include "platform/sys.hpp"
 #include <citro2d.h>
 #include <string>
@@ -12,7 +13,11 @@
 
 namespace Brand
 {
+#ifdef __ANDROID__
+static const char* const kName = "ouyaWind";
+#else
 static const char* const kName = "Vita-Wind";
+#endif
 static const float kW = 960.0f, kH = 544.0f;       // the canvas
 static const float kMargin = 24.0f;                // nothing is laid out nearer the screen's edge
 

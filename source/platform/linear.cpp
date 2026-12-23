@@ -110,7 +110,7 @@ void texToVramNow()
 // frame, unless somebody needs the memory now
 void linearRetire(bool all)
 {
-#ifndef __vita__
+#if !defined(__vita__) && !defined(__ANDROID__)
 	all = true;                        // (the PC's is quick, and its tests ask for the number now)
 #endif
 	LinearGuard g;

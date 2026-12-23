@@ -173,8 +173,10 @@ void Session::drawWideOptions()
 				viewMode = at ? VIEW_AUTO : VIEW_MAX;
 				d.aim = at == 1 ? 30 : 60;
 			} });
+#ifndef __ANDROID__                        // (the Tegra has no such thing to spare)
 		options.push_back({ "Antialiasing", d.antialias == 4 ? "4x" : d.antialias == 2 ? "2x" : "Off", "Smooths edges. Changes when Vita-Wind next starts.",
 			[&d](int by) { const int at = ((d.antialias == 4 ? 2 : d.antialias == 2 ? 1 : 0) + by + 3) % 3; d.antialias = at * 2; } });
+#endif
 		snprintf(buf, sizeof(buf), "%.2f", g_gammaPct / 100.0f);
 		number("Brightness", buf, "1.00 is Morrowind's own. Higher helps in daylight.", g_gammaPct, kGammaMinPct, kGammaMaxPct, kGammaStepPct);
 	}
@@ -184,8 +186,10 @@ void Session::drawWideOptions()
 		number("Look speed", buf, "How fast the right stick turns the view.", g_lookSpeed, kLookMinPct, kLookMaxPct, kLookStepPct);
 		number("Stick dead zone", std::to_string(g_stickZonePct) + "%", "Raise it if the view or your character drifts with the sticks at rest.",
 			g_stickZonePct, kStickZoneMinPct, kStickZoneMaxPct, kStickZoneStepPct);
+#ifndef __ANDROID__
 		number("Gyro aim", g_gyroAim > 0 ? std::to_string(g_gyroAim) + "%" : "Off", g_gyroAim > 0 ? "Turn the Vita to aim. Lay it down and press Triangle if the view drifts."
 			: "Aim by turning the Vita, along with the right stick.", g_gyroAim, 0, 300, 25);
+#endif
 		flag("Invert look", g_invertY, g_invertY ? "Pushing up looks down." : "Pushing up looks up.");
 	}
 	const int n = (int)options.size();

@@ -228,7 +228,12 @@ void draw(const Problem& p)
 		{
 			uiRect(x, y, w, 40, fade(kBronze, 0.22f));
 			uiRect(x, y, 4, 40, kGold);
+			#ifdef __ANDROID__
+			// (where that is here: platform/android/files.cpp)
+			Brand::text(x + 18, y + 8, 0.66f, kBone, l.text == "ux0:data" ? "USB drive or internal storage, renamed to ouyaWind" : androidPath(l.text.c_str()));
+#else
 			Brand::text(x + 18, y + 8, 0.66f, kBone, l.text);
+#endif
 			y += 58.0f;
 			continue;
 		}
@@ -242,7 +247,7 @@ void draw(const Problem& p)
 	if (p.canPlay)
 		hints({ { CROSS, "Play anyway" }, { CIRCLE, "Close" } });
 	else
-		hints({ { CROSS, "Close Vita-Wind" } });
+		hints({ { CROSS, std::string("Close ") + kName } });
 }
 }
 

@@ -572,7 +572,7 @@ void Session::drawWideSpellmaking(const std::vector<SpellEffect>& known)
 	wideEffects(known, 8, 7, 72, false, true, nullptr);
 	B::hints({ { B::CROSS, asking || makePane == 0 ? "Add" : makePane == 1 ? "Change" : "" }, { B::SQUARE, makePane ? "Remove" : "" },
 		{ B::TRIANGLE, makeEffects.empty() ? "" : w.game.gmst("sbuy", "Buy") }, { B::CIRCLE, makePane == 2 ? w.game.gmst("sback", "Back") : w.game.gmst("sclose", "Close") } },
-		makePane == 2 ? "Hold R: ten at a time" : "Select: name it");
+		makePane == 2 ? "Hold R: ten at a time" : NAME_SELECT ": name it");
 	if (asking)
 		return;
 	if (first.down & KEY_SELECT)

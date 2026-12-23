@@ -18,7 +18,7 @@
 #include <malloc.h>
 
 static const char* kSettingsPath = "ux0:data/vitawind/settings.txt";
-#ifdef __vita__
+#if defined(__vita__) || defined(__ANDROID__)
 int g_controlLayout = CONTROLS_VITA;
 #else
 int g_controlLayout = CONTROLS_SKYRIM;

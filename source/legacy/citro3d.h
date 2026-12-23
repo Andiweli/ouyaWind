@@ -121,7 +121,7 @@ inline void Mtx_LookAt(C3D_Mtx* m, C3D_FVec eye, C3D_FVec target, C3D_FVec up, b
 	m->r[3] = FVec4_New(0, 0, 0, 1);
 }
 #define C3D_AngleFromDegrees(d) ((float)(d) * 3.14159265358979f / 180.0f)
-#ifdef __vita__
+#if defined(__vita__) || defined(__ANDROID__)
 #define C3D_AspectRatioTop (960.0f / 544.0f)
 #else
 #define C3D_AspectRatioTop (400.0f / 240.0f)

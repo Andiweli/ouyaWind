@@ -52,7 +52,7 @@ static u64 s_latelyAt = 0;
 size_t heapUsedLately()
 {
 	u64 now = sysTimeMs();
-#ifdef __vita__
+#if defined(__vita__) || defined(__ANDROID__)
 	const u64 kOld = 30000;
 #else
 	const u64 kOld = 0;                  // (the PC's is quick to measure, and its tests ask for the number now)

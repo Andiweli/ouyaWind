@@ -264,7 +264,7 @@ void startupMovie(C3D_RenderTarget* top, C3D_RenderTarget* bottom, const char* d
 		padScan();
 		if (padDown() & (KEY_A | KEY_B | KEY_START | KEY_TOUCH))
 			break;
-#ifdef __vita__
+#if defined(__vita__) || defined(__ANDROID__)
 		int want = (int)((sysTimeMs() - start) * fps100 / 100000);
 #else
 		int want = (int)(loops++ * fps100 / 3000);       // (the PC build: a fixed 1/30 s a frame, as its recordings step)
@@ -323,7 +323,7 @@ void startupMovie(C3D_RenderTarget* top, C3D_RenderTarget* bottom, const char* d
 		}
 		uiClearBottom(bottom, C2D_Color32(0, 0, 0, 255));
 		C2D_SceneBegin(bottom);
-		uiTextCentered(160, 110, 0.45f, col::textDim, kOneScreen ? "Cross: skip" : "A: skip");
+		uiTextCentered(160, 110, 0.45f, col::textDim, kOneScreen ? NAME_CROSS ": skip" : "A: skip");
 		C3D_FrameEnd(0);
 	}
 	fclose(f);
@@ -749,7 +749,7 @@ void noSoundScreen(C3D_RenderTarget* top, C3D_RenderTarget* bottom)
 		uiClearBottom(bottom, C2D_Color32(10, 8, 6, 255));
 		C2D_SceneBegin(bottom);
 		uiTextCentered(160, 40, 0.5f, col::textDim, "Vita-Wind");
-		uiTextCentered(160, 110, 0.5f, col::text, kOneScreen ? "Press Cross to play without sound" : "Press A to play without sound");
+		uiTextCentered(160, 110, 0.5f, col::text, kOneScreen ? "Press " NAME_CROSS " to play without sound" : "Press A to play without sound");
 		C3D_FrameEnd(0);
 		if (shot)
 			return;

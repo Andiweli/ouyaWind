@@ -193,7 +193,7 @@ void Session::drawConsole()
 		uiText(kLeft + 4, kTop + 3 + (i - first) * lh, kScale, rows[i].error ? col::health : col::text, rows[i].text);
 	if (rows.empty())
 	{
-		uiText(kLeft + 4, kTop + 3, kScale, col::textDim, wide ? "Cross opens the keyboard: what you enter is run." : "Tap Type, write a line: OK on the keyboard runs it.");
+		uiText(kLeft + 4, kTop + 3, kScale, col::textDim, wide ? NAME_CROSS " opens the keyboard: what you enter is run." : "Tap Type, write a line: OK on the keyboard runs it.");
 		uiText(kLeft + 4, kTop + 3 + lh, kScale, col::textDim, "Player->AddItem gold_001 100, coc Balmora, tgm, sv");
 	}
 	// Type, Edit last, Clear, Close (focus 0..3: D-pad left / right)

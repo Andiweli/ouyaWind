@@ -6,6 +6,22 @@
 #include "mwinput/inputmanagerimp.hpp"
 #include "platform/pad.hpp"
 
+#ifdef __ANDROID__
+#define NAME_L "L1"
+#define NAME_R "R1"
+#define NAME_ZL "L2"
+#define NAME_ZR "R2"
+#define PAD_ZLR_LAYOUT "Triggers"
+#define PAD_ZLR_WHERE "L2 and R2"
+#else
+#define NAME_L "L"
+#define NAME_R "R"
+#define NAME_ZL "Rear pad, left"
+#define NAME_ZR "Rear pad, right"
+#define PAD_ZLR_LAYOUT "Rear touch"
+#define PAD_ZLR_WHERE "the rear pad"
+#endif
+
 namespace
 {
 // (the names in settings.txt, and as the player reads them)
@@ -17,10 +33,10 @@ const struct { const char* key; const char* name; } kActs[ACT_COUNT] = {
 	{ "quicksave", "Quick save" },
 };
 const struct { u32 key; const char* id; const char* name; } kButtons[PAD_COUNT] = {
-	{ KEY_A, "cross", "Cross" }, { KEY_B, "circle", "Circle" }, { KEY_Y, "square", "Square" }, { KEY_X, "triangle", "Triangle" },
-	{ KEY_L, "l", "L" }, { KEY_R, "r", "R" }, { KEY_DUP, "up", "D-pad up" }, { KEY_DDOWN, "down", "D-pad down" },
-	{ KEY_DLEFT, "left", "D-pad left" }, { KEY_DRIGHT, "right", "D-pad right" }, { KEY_SELECT, "select", "Select" },
-	{ KEY_ZL, "rearl", "Rear pad, left" }, { KEY_ZR, "rearr", "Rear pad, right" },
+	{ KEY_A, "cross", NAME_CROSS }, { KEY_B, "circle", NAME_CIRCLE }, { KEY_Y, "square", NAME_SQUARE }, { KEY_X, "triangle", NAME_TRIANGLE },
+	{ KEY_L, "l", NAME_L }, { KEY_R, "r", NAME_R }, { KEY_DUP, "up", "D-pad up" }, { KEY_DDOWN, "down", "D-pad down" },
+	{ KEY_DLEFT, "left", "D-pad left" }, { KEY_DRIGHT, "right", "D-pad right" }, { KEY_SELECT, "select", NAME_SELECT },
+	{ KEY_ZL, "rearl", NAME_ZL }, { KEY_ZR, "rearr", NAME_ZR },
 };
 const struct { const char* name; const char* note; Binding b[PAD_COUNT]; } kPresets[PRESET_COUNT] = {
 	{ "OpenMW Vita", "The OpenMW port's buttons",
@@ -31,7 +47,7 @@ const struct { const char* name; const char* note; Binding b[PAD_COUNT]; } kPres
 		{ { ACT_ACTIVATE }, { ACT_MENU, ACT_WAIT }, { ACT_WEAPON }, { ACT_JUMP }, { ACT_CAST }, { ACT_ATTACK },
 			{ ACT_WHEEL }, { ACT_SNEAK }, { ACT_PREV_SPELL, ACT_PREV_WEAPON }, { ACT_NEXT_SPELL, ACT_NEXT_WEAPON },
 			{ ACT_CAMERA, ACT_JOURNAL }, {}, {} } },
-	{ "Rear touch", "The OpenMW port's, with sneak and the wheel on the rear pad",
+	{ PAD_ZLR_LAYOUT, "The OpenMW port's, with sneak and the wheel on " PAD_ZLR_WHERE,
 		{ { ACT_ACTIVATE }, { ACT_MENU, ACT_WAIT }, { ACT_WEAPON }, { ACT_MAGIC }, { ACT_JUMP }, { ACT_ATTACK },
 			{ ACT_NEXT_WEAPON }, { ACT_PREV_WEAPON }, { ACT_PREV_SPELL }, { ACT_NEXT_SPELL },
 			{ ACT_JOURNAL, ACT_CAMERA }, { ACT_SNEAK }, { ACT_WHEEL } } },

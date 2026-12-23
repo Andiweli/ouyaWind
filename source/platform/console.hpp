@@ -56,10 +56,15 @@ extern ConsoleProfile g_profile;
 // High held 59.9. The view closes in by itself only under 30
 struct PictureDials
 {
+#ifdef __ANDROID__
+	// The OUYA (Options > Picture's Light): its GPU is behind the Vita's
+	int view = 100, detail = 100, people = 100, motion = 0;
+#else
 	int view = 300;                  // the outdoor view; past the loaded cells (8192 units or more away) it is the distant land
 	int detail = 300;                // the distance small things are drawn to
 	int people = 300;                // the same for people: their faces and hands, and how far off they are drawn at all
 	int motion = 2;                  // 0 to 2: how often people are posed and their skins redone
+#endif
 	int scenery = 0;                 // full detail this many cells past the nine loaded ones (World::scenery), 0 to 2. Off
 	                                 // unless asked for: each is worth 10 to 15 frames a second (the user, 2026-12-17)
 	int aim = 30;                    // View distance closing in by itself keeps to this many frames a second (60 or 30)

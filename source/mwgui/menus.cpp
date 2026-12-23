@@ -433,7 +433,7 @@ void Session::wideMap(const UiInput& kept)
 	const bool notesOn = w.game.tribunal();
 	B::hints({ { B::CROSS, (mapLocal ? w.game.gmstLabel("sworld", "World") : w.game.gmstLabel("slocal", "Local")) + " " + w.game.gmstLabel("smap", "Map") },
 		{ B::SQUARE, mapZoomIdx > 0 ? "Zoom out" : "" }, { B::TRIANGLE, mapZoomIdx < kSteps - 1 ? "Zoom in" : "" },
-		{ B::CIRCLE, w.game.gmst("sclose", "Close") } }, notesOn ? (note >= 0 ? "Select: delete the note" : "Select: write a note here") : dateText());
+		{ B::CIRCLE, w.game.gmst("sclose", "Close") } }, notesOn ? (note >= 0 ? NAME_SELECT ": delete the note" : NAME_SELECT ": write a note here") : dateText());
 	if (mapNoteAsk)
 	{
 		uiRestore(kept);
@@ -741,7 +741,7 @@ void Session::drawPlayWheel()
 	bool any = false;
 	for (auto& q : w.stats.quickKeys)
 		any = any || !q.empty();
-	const int touched = drawWheel(wheelSel, any ? "Point with a stick, let go to use" : "Fill the wheel from your inventory or magic, with Triangle");
+	const int touched = drawWheel(wheelSel, any ? "Point with a stick, let go to use" : "Fill the wheel from your inventory or magic, with " NAME_TRIANGLE);
 	if (touched >= 0)
 		wheelTouched = touched;
 }

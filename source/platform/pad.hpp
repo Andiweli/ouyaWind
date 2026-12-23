@@ -8,6 +8,21 @@
 // The PC test build reads nothing (its scripted steps press the buttons): tools/test/native/native_stubs.cpp.
 #include "platform/sys.hpp"
 
+// The buttons as the player reads them: the Vita's names, or the OUYA controller's on Android
+#ifdef __ANDROID__
+#define NAME_CROSS "O"
+#define NAME_CIRCLE "A"
+#define NAME_SQUARE "U"
+#define NAME_TRIANGLE "Y"
+#define NAME_SELECT "L3"
+#else
+#define NAME_CROSS "Cross"
+#define NAME_CIRCLE "Circle"
+#define NAME_SQUARE "Square"
+#define NAME_TRIANGLE "Triangle"
+#define NAME_SELECT "Select"
+#endif
+
 enum : u32
 {
 	KEY_A = 1u << 0, KEY_B = 1u << 1, KEY_SELECT = 1u << 2, KEY_START = 1u << 3, KEY_DRIGHT = 1u << 4,

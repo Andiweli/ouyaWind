@@ -69,6 +69,16 @@ bool choice(float x, float y, float w, float h, const std::string& label, const 
 
 void button(Button b, float cx, float cy, float r)
 {
+#ifdef __ANDROID__
+	// (the OUYA's: its letters, in its colours)
+	static const u32 kOuya[4] = { C2D_Color32(122, 184, 64, 255), C2D_Color32(214, 64, 58, 255), C2D_Color32(66, 132, 206, 255), C2D_Color32(228, 178, 50, 255) };
+	static const char* const kLetter[4] = { NAME_CROSS, NAME_CIRCLE, NAME_SQUARE, NAME_TRIANGLE };
+	uiDisc(cx, cy, r, C2D_Color32(20, 22, 28, 235));
+	uiRing(cx, cy, r - 1.5f, r, kOuya[b]);
+	const float scale = r / 11.0f * 0.56f;
+	uiTextCentered(cx, cy - uiLineHeight(scale) / 2, scale, kOuya[b], kLetter[b]);
+	return;
+#endif
 	static const u32 kColor[4] = { C2D_Color32(124, 178, 232, 255), C2D_Color32(240, 110, 102, 255), C2D_Color32(226, 140, 200, 255),
 		C2D_Color32(112, 206, 170, 255) };
 	const u32 c = kColor[b];

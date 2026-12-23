@@ -178,7 +178,7 @@ bool addLooseRoot(const std::string& dir)
 	size_t added = 0;
 	while (!stack.empty())
 	{
-		auto [path, key] = stack.back();
+		const std::string path = stack.back().first, key = stack.back().second;
 		stack.pop_back();
 		sysListDir(path.c_str(), [&](const char* name, bool isDir) {
 			std::string full = path + "/" + name, k = key.empty() ? name : key + "/" + name;

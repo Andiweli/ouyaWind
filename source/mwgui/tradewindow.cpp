@@ -153,7 +153,7 @@ void Session::drawBarter()
 	}
 	else if (!barterDeal.empty())
 		uiTextCentered(160, 194, 0.42f, col::textDim,
-			kOneScreen ? "Square / Triangle haggle, tap the total, Select offers" : "Y / X haggle, tap the total to type one, SELECT offers");
+			kOneScreen ? NAME_SQUARE " / " NAME_TRIANGLE " haggle, tap the total, " NAME_SELECT " offers" : "Y / X haggle, tap the total to type one, SELECT offers");
 	uiConsume(KEY_A | KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN);
 	// Haggling: Y / X (or - / +) lower or raise the offer 5% of the balance at a time, or a number is typed on the number
 	// pad (the merchant may refuse)

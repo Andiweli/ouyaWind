@@ -60,7 +60,7 @@ char* zreadAll(const char* path, size_t* sizeOut)
 static std::map<FILE*, char*> s_buffers;
 static SysLock s_lock = {};         // (zeroed: ready and unlocked)
 
-#ifdef __vita__
+#if defined(__vita__) || defined(__ANDROID__)
 // On the console a compressed file is inflated as it is read: a stream holds zlib's state and a small input buffer
 // (~60 KB) instead of the whole inflated file. A 3 MB cell file inflated whole needed 3 MB in one block next to the
 // compressed copy at the busiest moment (a cell arriving), which a fragmented Old 3DS heap couldn't give
@@ -154,7 +154,7 @@ int zstreamClose(void* cookie)
 
 FILE* zopen(const char* path)
 {
-#ifdef __vita__
+#if defined(__vita__) || defined(__ANDROID__)
 	{
 		FILE* raw = fopen(path, "rb");
 		if (!raw)
@@ -236,7 +236,7 @@ int zOpenCount()
 {
 	sysLock(&s_lock);
 	int n = (int)s_buffers.size();
-#ifdef __vita__
+#if defined(__vita__) || defined(__ANDROID__)
 	n += s_streams;
 #endif
 	sysUnlock(&s_lock);

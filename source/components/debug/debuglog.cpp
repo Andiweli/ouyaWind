@@ -3,6 +3,9 @@
 #include "platform/memstat.hpp"
 
 #include "platform/sys.hpp"
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -393,6 +396,9 @@ void logf(const char* fmt, ...)
 	u64 now = sysTimeMs();
 	unsigned long long t = now % 100000000ULL;
 	keepRecent(t, line);
+#ifdef __ANDROID__
+	__android_log_write(ANDROID_LOG_INFO, "ouyaWind", line);
+#endif
 	if (s_log)
 	{
 		// The write to the SD card is marked, so a write that never returns (a wedged card) names itself in
