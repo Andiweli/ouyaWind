@@ -30,6 +30,11 @@ AppPad appPad();
 // The bits pressed since the last call, so that a press and its release between two frames isn't lost
 u32 appPadPressed();
 
+// The display's refreshes, counted while asked for (Choreographer). appVsyncWait: until the count is `until` or `ms` have gone
+// by; returns the count
+void appVsyncOn(bool on);
+unsigned appVsyncWait(unsigned until, int ms);
+
 void heapCountStart();              // (platform/android/heap.cpp)
 void audioOutPause(bool paused);
 

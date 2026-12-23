@@ -89,6 +89,7 @@ void Session::loadSettings()
 		else if (strncmp(line, "hud=", 4) == 0) g_picture.hud = atoi(line + 4);
 		else if (strncmp(line, "minimap=", 8) == 0) g_picture.minimap = strncmp(line + 8, "off", 3) != 0;
 		else if (strncmp(line, "aimfps=", 7) == 0) g_picture.aim = atoi(line + 7) == 30 ? 30 : 60;
+		else if (strncmp(line, "framecap=", 9) == 0) g_picture.cap = atoi(line + 9) == 30 ? 30 : 60;
 		else if (strncmp(line, "antialias=", 10) == 0) g_picture.antialias = atoi(line + 10);
 		else if (strncmp(line, "gamma=", 6) == 0)
 			g_gammaPct = std::max(kGammaMinPct, std::min(kGammaMaxPct, atoi(line + 6)));
@@ -159,7 +160,7 @@ void Session::saveSettings()
 	fprintf(f, "view=%s\n", viewMode == VIEW_MIN ? "min" : viewMode == VIEW_MAX ? "max" : viewMode == VIEW_MID ? "mid" : "auto");
 	fprintf(f, "viewpct=%d\ndetail=%d\npeople=%d\nmotion=%d\naimfps=%d\nantialias=%d\n", g_picture.view, g_picture.detail,
 		g_picture.people, g_picture.motion, g_picture.aim, g_picture.antialias);
-	fprintf(f, "fardetail=%d\n", g_picture.scenery);
+	fprintf(f, "fardetail=%d\nframecap=%d\n", g_picture.scenery, g_picture.cap);
 	if (g_picture.stats >= 0)
 		fprintf(f, "stats=%s\n", g_picture.stats ? "on" : "off");
 	fprintf(f, "hud=%d\nminimap=%s\n", g_picture.hud, g_picture.minimap ? "on" : "off");

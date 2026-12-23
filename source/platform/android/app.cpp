@@ -29,6 +29,7 @@ int s_serial = 0, s_doneSerial = 0;
 bool s_paused = true, s_quit = false, s_started = false;
 AppPad s_pad;
 u32 s_pressed = 0;
+unsigned s_refreshes = 0;
 
 struct Lock
 {
@@ -122,6 +123,25 @@ u32 appPadPressed()
 	return p;
 }
 
+void appVsyncOn(bool on)
+{
+	JNIEnv* env = appJni();
+	env->CallStaticVoidMethod(s_class, env->GetStaticMethodID(s_class, "wantRefreshes", "(Z)V"), (jboolean)on);
+}
+unsigned appVsyncWait(unsigned until, int ms)
+{
+	const u64 end = sysTick() + (u64)ms * (kSysTickHz / 1000);
+	Lock l;
+	while ((int)(until - s_refreshes) > 0 && !s_paused)
+	{
+		const u64 now = sysTick();
+		if (now >= end)
+			break;
+		waitMs((int)((end - now) * 1000 / kSysTickHz) + 1);
+	}
+	return s_refreshes;
+}
+
 void platformRunOver() {}
 bool platformFailFast() { return false; }
 
@@ -181,6 +201,13 @@ JNIEXPORT void JNICALL Java_com_ast_ouyawind_MainActivity_nativePause(JNIEnv*, j
 		pthread_cond_broadcast(&s_c);
 	}
 	audioOutPause(paused);
+}
+
+JNIEXPORT void JNICALL Java_com_ast_ouyawind_MainActivity_nativeVsync(JNIEnv*, jclass)
+{
+	Lock l;
+	s_refreshes++;
+	pthread_cond_broadcast(&s_c);
 }
 
 JNIEXPORT jboolean JNICALL Java_com_ast_ouyawind_MainActivity_nativeKey(JNIEnv*, jclass, jint code, jboolean down)

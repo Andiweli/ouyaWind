@@ -68,6 +68,7 @@ struct PictureDials
 	int scenery = 0;                 // full detail this many cells past the nine loaded ones (World::scenery), 0 to 2. Off
 	                                 // unless asked for: each is worth 10 to 15 frames a second (the user, 2026-12-17)
 	int aim = 30;                    // View distance closing in by itself keeps to this many frames a second (60 or 30)
+	int cap = 60;                    // the most frames a second: 60, or 30, each then shown for two of the display's refreshes (Android)
 	int hud = 70;                    // the HUD's size (mwgui/playhud.cpp; 100: the first one's, a 3DS's share of the screen)
 	bool minimap = true;
 	int stats = -1;                  // the frame rate and memory over the game (diagOverlay): 0 or 1; -1 not set yet, as

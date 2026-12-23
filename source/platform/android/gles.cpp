@@ -1,6 +1,7 @@
 // platform/android/gles.hpp: EGL over the activity's surface, and textures
 #include "platform/android/gles.hpp"
 #include "platform/android/app.hpp"
+#include "platform/console.hpp"
 #include "components/debug/debuglog.hpp"
 
 #include <EGL/egl.h>
@@ -243,6 +244,23 @@ void present()
 {
 	if (s_surface == EGL_NO_SURFACE)
 		return;
+	// Held to 30: each picture for two refreshes. (Android 4.1 takes no swap interval over 1.) The GPU gets the frame's work
+	// before the wait, so that it is done by the time the picture is handed over
+	static bool s_held = false;
+	static unsigned s_lastRefresh = 0;
+	static const int s_forced = appConfigInt("framecap", 0);         // (scripted runs leave the settings unread)
+	const bool hold = (s_forced ? s_forced : g_picture.cap) == 30;
+	if (hold != s_held)
+	{
+		s_held = hold;
+		appVsyncOn(hold);
+		logf("gles: %s", hold ? "held to 30 frames a second" : "up to 60 frames a second");
+	}
+	if (hold)
+	{
+		glFlush();
+		s_lastRefresh = appVsyncWait(s_lastRefresh + 2, 50);
+	}
 	if (!eglSwapBuffers(s_display, s_surface))
 	{
 		const EGLint e = eglGetError();

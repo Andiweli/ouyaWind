@@ -30,9 +30,11 @@ void pictureApply()
 	for (int i = 0; i < 3; i++)
 		p.skinEvery[i] = kSkin[d.motion][i], p.poseHz[i] = kPose[d.motion][i];
 	p.poseFull = kFull[d.motion];
+	d.cap = d.cap == 30 ? 30 : 60;
+	const bool sixty = d.aim >= 60 && d.cap == 60;            // (held to 30, 60 can't be asked of the view)
 	// (60: a frame that misses its refresh takes 33 ms, so an average of 19 is one in seven missed)
-	p.viewSlowMs = d.aim >= 60 ? 19.0f : 34.5f;
-	p.viewRoomMs = d.aim >= 60 ? 13.5f : 27.0f;
+	p.viewSlowMs = sixty ? 19.0f : 34.5f;
+	p.viewRoomMs = sixty ? 13.5f : 27.0f;
 }
 
 void consoleProfileInit(size_t heapBytes)

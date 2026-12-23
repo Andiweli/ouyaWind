@@ -11,6 +11,7 @@ import android.os.Environment;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.Log;
+import android.view.Choreographer;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -38,6 +39,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private static native void nativeStart(String storage);
     private static native void nativeSurface(Surface surface);
     private static native void nativePause(boolean paused);
+    private static native void nativeVsync();
     private static native boolean nativeKey(int code, boolean down);
     private static native void nativeAxes(float lx, float ly, float rx, float ry, float l2, float r2, float hatX, float hatY);
 
@@ -57,6 +59,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     protected void onResume() {
         super.onResume();
         nativePause(false);
+        resumed = true;
+        countRefreshes();
         synchronized (MOVIE) {
             if (player != null && moviePaused) {
                 player.start();
@@ -69,6 +73,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     protected void onPause() {
         super.onPause();
         nativePause(true);
+        resumed = false;
+        countRefreshes();
         synchronized (MOVIE) {
             if (player != null && !movieEnded) {
                 player.pause();
@@ -127,6 +133,47 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             return true;
         }
         return super.dispatchGenericMotionEvent(e);
+    }
+
+    // ---- the display's refreshes, for the steady 30 frames a second (source/platform/android/gles.cpp present)
+
+    private static volatile boolean refreshesWanted;
+    private boolean resumed;
+    private boolean counting;
+
+    private final Choreographer.FrameCallback refresh = new Choreographer.FrameCallback() {
+        @Override
+        public void doFrame(long nanos) {
+            nativeVsync();
+            if (counting) {
+                Choreographer.getInstance().postFrameCallback(this);
+            }
+        }
+    };
+
+    private void countRefreshes() {
+        boolean on = resumed && refreshesWanted;
+        if (on == counting) {
+            return;
+        }
+        counting = on;
+        Choreographer.getInstance().removeFrameCallback(refresh);
+        if (on) {
+            Choreographer.getInstance().postFrameCallback(refresh);
+        }
+    }
+
+    static void wantRefreshes(boolean on) {
+        refreshesWanted = on;
+        final MainActivity a = current;
+        if (a != null) {
+            a.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    a.countRefreshes();
+                }
+            });
+        }
     }
 
     /** The game's thread, at its end. */

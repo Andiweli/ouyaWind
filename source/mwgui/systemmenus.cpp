@@ -173,7 +173,10 @@ void Session::drawWideOptions()
 				viewMode = at ? VIEW_AUTO : VIEW_MAX;
 				d.aim = at == 1 ? 30 : 60;
 			} });
-#ifndef __ANDROID__                        // (the Tegra has no such thing to spare)
+#ifdef __ANDROID__
+		options.push_back({ "Frame rate", d.cap == 30 ? "30 steady" : "Up to 60", d.cap == 30 ? "Every picture is shown for the same time: even, but less fluid."
+			: "As fast as each place allows: more fluid, but it varies.", [&d](int) { d.cap = d.cap == 30 ? 60 : 30; } });
+#else                                      // (the Tegra has no antialiasing to spare)
 		options.push_back({ "Antialiasing", d.antialias == 4 ? "4x" : d.antialias == 2 ? "2x" : "Off", "Smooths edges. Changes when Vita-Wind next starts.",
 			[&d](int by) { const int at = ((d.antialias == 4 ? 2 : d.antialias == 2 ? 1 : 0) + by + 3) % 3; d.antialias = at * 2; } });
 #endif
