@@ -1,5 +1,9 @@
 # ouyaWind changelog
 
+## 1.0.2
+
+- The app is now listed as "Morrowind" on the OUYA
+
 ## 1.0.1
 
 - New picture for the OUYA's game menu
