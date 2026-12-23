@@ -1,5 +1,10 @@
 # ouyaWind changelog
 
+## 1.0
+
+- First release
+- Build: the release is signed with a key of its own, no longer with the debug key
+
 ## 0.2 (test build)
 
 - New option Picture > Frame rate: "Up to 60" (default) or "30 steady", which shows every frame for exactly two display refreshes

@@ -11,9 +11,6 @@ own copy of the game at 960 x 544.
 
 ![Seyda Neen on the OUYA](docs/seyda-neen.jpg)
 
-**State: a test version.** The start of the game, the intro movie, text entry, menus, saving, loading and the towns below have
-been tried on an OUYA. Long play has not been tested yet.
-
 ## Preparing the game data
 
 The OUYA can't read Morrowind as it is installed: a computer converts it once. The **converter of Vita-Wind** is used
@@ -49,8 +46,11 @@ If ouyaWind says that the Data Files folder is missing, check the folder's name 
 
 ## Installing the game
 
-Install the APK on the OUYA, for example with `adb install`, plug in the USB drive and start **ouyaWind**. There is no
-release to download yet: until then you can [build it yourself](#building).
+1. Download the `ouyaWind` APK from the [latest release](https://github.com/Andiweli/ouyaWind/releases/latest).
+2. Install it on the OUYA: open it there in a file manager, or run `adb install` from a computer.
+3. Plug in the USB drive with the game data and start **ouyaWind**.
+
+New versions install over the old one. Your saves and options are kept.
 
 ## Where things go
 
@@ -100,12 +100,15 @@ Measured at the Light picture setting, which is the default:
 You need a JDK 17 or newer (Android Studio brings one), the Android SDK with NDK 23.2.8568313 and CMake 3.22.1, and
 `ANDROID_HOME` set to the SDK.
 
+In Android Studio, open the `android` folder and choose Build > Generate Signed App Bundle or APK. For a test build signed with
+the debug key, from the command line:
+
 ```
 cd android
-gradlew assembleRelease
+gradlew assembleRelease -PtestBuild
 ```
 
-The APK lands in `android/app/build/outputs/apk/release`, signed with the debug key for now. The OUYA's part of the engine is
+That APK lands in `android/app/build/outputs/apk/release`. The OUYA's part of the engine is
 in `source/platform/android`, the app around it in `android`. How the engine and the converter work inside is told in
 Vita-Wind's own [VITA.md](VITA.md).
 

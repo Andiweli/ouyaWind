@@ -11,8 +11,8 @@ android {
         minSdkVersion 16
         // 22: storage access without the runtime permission dialog of newer versions
         targetSdkVersion 22
-        versionCode 2
-        versionName '0.2'
+        versionCode 3
+        versionName '1.0'
         ndk {
             abiFilters 'armeabi-v7a'
         }
@@ -25,11 +25,19 @@ android {
     }
     buildTypes {
         release {
-            // Signed with the debug key for now, so a test build installs over the last one
-            signingConfig signingConfigs.debug
             minifyEnabled false
-            // (so adb run-as can look into it while the port is young)
-            debuggable true
+            // The release is signed in Android Studio (Build > Generate Signed App Bundle or APK) with a key that is kept out of
+            // here. -PtestBuild: a test build instead, with the debug key, that adb run-as can look into
+            if (project.hasProperty('testBuild')) {
+                signingConfig signingConfigs.debug
+                debuggable true
+            }
+        }
+    }
+    // (ouyaWind.1.0.apk, ouyaWind.1.0-debug.apk)
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            outputFileName = "ouyaWind.${variant.versionName}${variant.buildType.name == 'release' ? '' : '-' + variant.buildType.name}.apk"
         }
     }
     externalNativeBuild {

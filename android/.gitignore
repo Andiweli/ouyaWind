@@ -5,3 +5,8 @@ app/.cxx/
 local.properties
 .idea/
 *.apk
+app/release/
+app/debug/
+*.jks
+*.keystore
+keystore.properties
