@@ -41,6 +41,8 @@ set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--gc-sections")
 
 # Every source file under source/: the game, and the Vita's platform (source/platform/vita)
 file(GLOB_RECURSE GAME_SOURCES CONFIGURE_DEPENDS source/*.cpp source/*.c)
+# (not the OUYA's: android/app/src/main/cpp/CMakeLists.txt)
+list(FILTER GAME_SOURCES EXCLUDE REGEX "/platform/android/")
 
 # The GPU's shaders: Cg sources built into the game as strings, compiled on the console (platform/vita/gxm.cpp)
 file(GLOB VITA_SHADERS CONFIGURE_DEPENDS source/platform/vita/shaders/*.cg)

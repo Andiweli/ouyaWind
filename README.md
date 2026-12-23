@@ -1,57 +1,127 @@
-> **This branch holds ouyaWind, a port of Vita-Wind to the OUYA (Android 4.1): see [OUYA.md](OUYA.md).** The rest of this page is
-> Vita-Wind's own.
+# ouyaWind
 
-# Vita-Wind
-
-*The Elder Scrolls III: Morrowind* on the **PlayStation Vita**, with Tribunal and Bloodmoon. It's an engine written for the
-console: it draws with the Vita's own GPU library (GXM) and plays your own copy of the game, at 960 x 544 and 60 frames a
-second in most places.
+*The Elder Scrolls III: Morrowind* on the **OUYA** (Android 4.1, Tegra 3), with Tribunal and Bloodmoon. It is a port of
+[Vita-Wind](https://github.com/TheLostPantheon/vita-wind), a Morrowind engine written for the PlayStation Vita, and plays your
+own copy of the game at 960 x 544.
 
 > [!IMPORTANT]
-> **You need your own copy of Morrowind.** The Steam version is recommended, as it's the one this is tested with; GOG's
-> should work too. Nothing here contains the game's files, and what the converter makes from yours is for you alone: please
-> don't share it. Vita-Wind is an unofficial fan project, not affiliated with or endorsed by Bethesda Softworks or ZeniMax
-> Media.
+> **You need your own copy of Morrowind.** Nothing here contains the game's files, and what the converter makes from yours is
+> for you alone: please don't share it. ouyaWind is an unofficial fan project, not affiliated with or endorsed by Bethesda
+> Softworks or ZeniMax Media.
 
-## Where it came from
+![Seyda Neen on the OUYA](docs/seyda-neen.jpg)
 
-Vita-Wind grew out of [MW3DS](https://github.com/3ds-conspiracy/mw3ds), a from-scratch Morrowind engine for the Nintendo 3DS.
-The game's rules, the converter and the scripted tests come from there. The graphics, sound, controls and menus were
-rewritten for the Vita's single screen, and the converter now does the heavy lifting on a computer so the Vita doesn't have
-to. Many of Morrowind's rules were worked out against [OpenMW](https://openmw.org).
+**State: a test version.** The start of the game, the intro movie, text entry, menus, saving, loading and the towns below have
+been tried on an OUYA. Long play has not been tested yet.
 
-## Installing
+## Preparing the game data
 
-You'll need a Vita that runs homebrew, with VitaShell, and a Windows, Mac or Linux computer for a one-time conversion.
+The OUYA can't read Morrowind as it is installed: a computer converts it once. The **converter of Vita-Wind** is used
+unchanged, and data already converted for Vita-Wind 1.0 works as it is.
 
-1. Download `vitawind.vpk` and `Vita-Wind-Converter.zip` from the
-   [latest release](https://github.com/TheLostPantheon/vita-wind/releases/latest).
-2. Unzip the converter and open `Windows.bat`, `Mac.command` or `Linux.sh`. Choose your Morrowind folder (the one with
-   `Data Files` in it) and where to save, then press Convert. It takes a few minutes and needs about 7 GB free while it
-   works.
-3. Copy the `vitawind` folder it makes into `ux0:data` on your Vita. In VitaShell, press Select to connect over USB, which is
-   much faster than Wi-Fi.
-4. Install `vitawind.vpk` with VitaShell and start it. If anything is missing or in the wrong place, the game tells you what.
+You need a Windows, Mac or Linux computer, Morrowind installed on it (the Steam version is recommended, GOG's should work
+too), about 7 GB of free space while it works, and a USB drive with 2 GB free.
+
+1. **Download the converter:** `Vita-Wind-Converter.zip` from
+   [Vita-Wind's latest release](https://github.com/TheLostPantheon/vita-wind/releases/latest). The `.vpk` there is for the
+   Vita: you don't need it.
+2. **Unzip it completely** and start `Windows.bat` (Mac: `Mac.command`, Linux: `sh Linux.sh`). The first time it fetches what
+   it needs, about 100 MB, into its own folder.
+3. **Choose your Morrowind folder:** the one with `Morrowind.exe` and `Data Files` in it. "Find it for me" looks in the usual
+   places. For Steam it is `Steam\steamapps\common\Morrowind`. The folder is only read, never changed.
+4. **Choose where to save and press Convert.** With both add-ons it takes about 3 to 15 minutes.
+5. **Rename the folder it makes from `vitawind` to `ouyaWind`.**
+6. **Copy `ouyaWind` to the top level of the USB drive**, not into another folder. It should look like this:
+
+   ```
+   USB drive
+   └── ouyaWind
+       ├── data          what the converter made from your game
+       └── Data Files    Morrowind's own archives, sounds and music
+   ```
+
+7. **Plug the drive into the OUYA** and leave it there: the game reads from it all the time.
+
+Convert again only when you add an add-on or a new version asks for it. If your Morrowind is German, French or another
+translation, [LANGUAGES.md](LANGUAGES.md) says how the converter keeps its language.
+
+If ouyaWind says that the Data Files folder is missing, check the folder's name and that it is at the top of the drive.
+
+## Installing the game
+
+Install the APK on the OUYA, for example with `adb install`, plug in the USB drive and start **ouyaWind**. There is no
+release to download yet: until then you can [build it yourself](#building).
 
 ## Where things go
 
-Everything lives in `ux0:data/vitawind`:
-
-| | |
+| On the USB drive, `ouyaWind` | |
 |---|---|
-| `data` | What the converter made from your game |
-| `Data Files` | Morrowind's own archives, sounds and music, copied by the converter |
-| `saves` | Your saves. Saves from OpenMW (`.omwsave`) can be copied here too and show up under Load game |
+| `data`, `Data Files` | The game data, see above |
+
+| On the OUYA's internal storage, `ouyaWind` | |
+|---|---|
+| `save.json` and `saves` | Your saves |
 | `settings.txt` | Your options |
 | `log.txt` | What happened last time you played: handy if something goes wrong |
 
-## Building it yourself
+## Controls
 
-How it's built, converted and tested, and how it works inside: [VITA.md](VITA.md).
+| Button | |
+|---|---|
+| Left stick, right stick | Walk, look |
+| O | Use, talk, choose |
+| A | Inventory and menus, back. Hold: rest or wait |
+| U | Draw or put away the weapon |
+| Y | Ready magic |
+| L1, R1 | Jump, attack |
+| D-pad up, down | Next, previous weapon. Hold: quick wheel, sneak |
+| D-pad left, right | Previous, next spell |
+| L3 or R3 | Journal. Hold: first or third person |
+| OUYA button | Pause menu: save, load, options |
+
+All of it can be changed under Options > Buttons.
+
+## Speed
+
+Measured at the Light picture setting, which is the default:
+
+| Place | Frames a second |
+|---|---|
+| The ship, Seyda Neen | 60 |
+| Vivec | mostly 50 to 58 |
+| Balmora | 38 to 55 |
+
+![Balmora on the OUYA](docs/balmora.jpg)
+
+**Options > Picture > Frame rate** chooses between "Up to 60" and "30 steady", which shows every picture for the same time.
+
+## Building
+
+You need a JDK 17 or newer (Android Studio brings one), the Android SDK with NDK 23.2.8568313 and CMake 3.22.1, and
+`ANDROID_HOME` set to the SDK.
+
+```
+cd android
+gradlew assembleRelease
+```
+
+The APK lands in `android/app/build/outputs/apk/release`, signed with the debug key for now. The OUYA's part of the engine is
+in `source/platform/android`, the app around it in `android`. How the engine and the converter work inside is told in
+Vita-Wind's own [VITA.md](VITA.md).
+
+For testing, `ouya.txt` in the `ouyaWind` folder on the internal storage takes `resolution=960x544`, `vsync=1`, `gpumem=128`,
+`vbo=1` and `framecap=30`, one a line.
+
+What changed from version to version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Credits and license
 
-GNU General Public License v3.0 or later ([`LICENSE`](LICENSE)), as MW3DS. Under their own licenses:
+- [Vita-Wind](https://github.com/TheLostPantheon/vita-wind) by TheLostPantheon: the engine and the converter this is built on.
+- [MW3DS](https://github.com/3ds-conspiracy/mw3ds), the Nintendo 3DS engine Vita-Wind grew out of.
+- [OpenMW](https://openmw.org), against which many of Morrowind's rules were worked out.
+
+GNU General Public License v3.0 or later ([`LICENSE`](LICENSE)), as Vita-Wind and MW3DS. This is a modified version: the OUYA
+port was made in December 2026 by Andiweli, and the history of this repository shows every change. Under their own licenses:
 [cJSON](https://github.com/DaveGamble/cJSON) (`source/extern/cjson`, MIT), [minimp3](https://github.com/lieff/minimp3)
 (`source/extern/minimp3`, CC0), the PSPSDK's debug font (`source/extern/debugfont`, BSD) and OpenMW's Mystic Cards font
 (`source/extern/mysticcards`, SIL Open Font License). The LiveArea pictures are those of the OpenMW Vita port. The license

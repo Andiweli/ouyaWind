@@ -30,7 +30,7 @@ ZLIB_SRC = ["adler32", "compress", "crc32", "deflate", "inffast", "inflate", "in
 # replaced by native_stubs.cpp (log, the GPU's pools), native_gpu.cpp (screenshots, the legacy graphics) or
 # main_native.cpp; and the Vita's own platform (SKIP_DIRS)
 SKIP = {"components/debug/debuglog.cpp", "mwrender/screenshotmanager.cpp", "platform/linear.cpp"}
-SKIP_DIRS = ("platform/vita/",)
+SKIP_DIRS = ("platform/vita/", "platform/android/")
 # The two builds' entry files: they only define what source/platform/platform.hpp asks of them and call appMain; the
 # game itself is source/engine.cpp, compiled into both, so the console and this build can't drift apart
 # (check_entry_files)
