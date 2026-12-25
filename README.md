@@ -5,11 +5,13 @@
 own copy of the game at 960 x 544.
 
 ![OS](https://img.shields.io/badge/Android%204.1.2-green)
-![Architecture](https://img.shields.io/badge/architecture-32-orange.svg)
+![Architecture](https://img.shields.io/badge/architecture-32bit-orange.svg)
 ![AI](https://img.shields.io/badge/AI-assisted%20coding-6e7781)
 ![Controller](https://img.shields.io/badge/Controls-Gamepad-blueviolet)
 
 [![Support via PayPal](https://img.shields.io/badge/Support%20via-PayPal-0070BA?logo=paypal&logoColor=white)](https://paypal.me/andiweli)
+[![Join The Lair on Discord](https://img.shields.io/badge/Discord-The%20Lair-5865F2?logo=discord&logoColor=white)](https://discord.gg/AB3WVBqD5G)
+
 
 > [!IMPORTANT]
 > **You need your own copy of Morrowind.** Nothing here contains the game's files, and what the converter makes from yours is
